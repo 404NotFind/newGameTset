@@ -190,6 +190,14 @@ export const TOWER_ENCOUNTERS = {
         { id: 'te2', name: '森精灵游弓', level: 1, raceId: 'elf', jobId: 'sniper', x: 9, y: 3, facing: FACING.W, equipmentIds: ['training_bow'], statOverrides: { hp: 60, atk: 17, spd: 20 } },
       ],
     },
+    {
+      name: '裂核凝胶斥候',
+      terrain: { '5,1': TERRAIN.OBSTACLE, '6,3': TERRAIN.MANA_CIRCLE },
+      enemyUnits: [
+        { id: 'te1', name: '裂核史莱姆', level: 1, raceId: 'arcane_kin', jobId: 'crystal_slime', x: 7, y: 2, facing: FACING.W, statOverrides: { hp: 80, mag: 16, def: 9, spd: 16 } },
+        { id: 'te2', name: '裂核子体', level: 1, raceId: 'arcane_kin', jobId: 'crystal_slime', x: 8, y: 3, facing: FACING.W, statOverrides: { hp: 68, mag: 15, def: 8, spd: 18 } },
+      ],
+    },
   ],
   tier2: [
     {
@@ -208,6 +216,15 @@ export const TOWER_ENCOUNTERS = {
         { id: 'te1', name: '狂暴斗士', level: 3, raceId: 'dragonkin', jobId: 'fighter', x: 7, y: 2, facing: FACING.W, statOverrides: { hp: 100, atk: 22, spd: 20 } },
         { id: 'te2', name: '影刃忍者', level: 3, raceId: 'human', jobId: 'ninja', x: 7, y: 4, facing: FACING.W, statOverrides: { hp: 70, atk: 21, spd: 24 } },
         { id: 'te3', name: '森卫祭司', level: 3, raceId: 'elf', jobId: 'white_mage', x: 9, y: 2, facing: FACING.W, equipmentIds: ['sacred_rod'], statOverrides: { hp: 76, mag: 20, spd: 20 } },
+      ],
+    },
+    {
+      name: '石像鬼与噬金宝箱',
+      terrain: { '5,1': TERRAIN.OBSTACLE, '5,3': TERRAIN.OBSTACLE, '7,2': TERRAIN.MANA_CIRCLE },
+      enemyUnits: [
+        { id: 'te1', name: '黑曜石像鬼', level: 3, raceId: 'dwarf', jobId: 'obsidian_gargoyle', x: 7, y: 2, facing: FACING.W, statOverrides: { hp: 104, atk: 19, def: 13, spd: 19 } },
+        { id: 'te2', name: '噬金宝箱怪', level: 3, raceId: 'dwarf', jobId: 'mimic_chest', x: 7, y: 1, facing: FACING.W, statOverrides: { hp: 92, atk: 21, def: 11, spd: 20 } },
+        { id: 'te3', name: '荆棘邪教徒', level: 3, raceId: 'arcane_kin', jobId: 'thorn_cultist', x: 9, y: 3, facing: FACING.W, statOverrides: { hp: 72, mag: 18, spd: 19 } },
       ],
     },
   ],
@@ -243,6 +260,16 @@ export const TOWER_ENCOUNTERS = {
         { id: 'te4', name: '暗影忍者', level: 6, raceId: 'human', jobId: 'ninja', x: 8, y: 4, facing: FACING.W, statOverrides: { hp: 74, atk: 23, spd: 26 } },
       ],
     },
+    {
+      name: '邪教仪式与灵吸怪',
+      terrain: { '5,1': TERRAIN.OBSTACLE, '5,3': TERRAIN.OBSTACLE, '8,2': TERRAIN.MANA_CIRCLE },
+      enemyUnits: [
+        { id: 'te1', name: '黑曜石像鬼', level: 6, raceId: 'dwarf', jobId: 'obsidian_gargoyle', x: 7, y: 2, facing: FACING.W, statOverrides: { hp: 120, atk: 20, def: 14, spd: 19 } },
+        { id: 'te2', name: '噬影恶灵', level: 6, raceId: 'arcane_kin', jobId: 'shadow_wraith', x: 7, y: 0, facing: FACING.W, statOverrides: { hp: 78, atk: 22, spd: 25 } },
+        { id: 'te3', name: '噬魂灵吸怪', level: 6, raceId: 'arcane_kin', jobId: 'mind_flayer', x: 9, y: 2, facing: FACING.W, statOverrides: { hp: 82, mag: 21, spd: 21 } },
+        { id: 'te4', name: '荆棘邪教徒', level: 6, raceId: 'arcane_kin', jobId: 'thorn_cultist', x: 9, y: 4, facing: FACING.W, statOverrides: { hp: 76, mag: 18, spd: 20 } },
+      ],
+    },
   ],
   elite9: {
     name: '💀 第 9 层精英 · 双巫妖冰渊仪阵',
@@ -266,6 +293,17 @@ export const TOWER_ENCOUNTERS = {
         { id: 'te3', name: '霜寒巫妖', level: 9, raceId: 'arcane_kin', jobId: 'frost_lich', x: 9, y: 1, facing: FACING.W, equipmentIds: ['frost_scepter'], statOverrides: { hp: 90, mag: 20, spd: 20 } },
         { id: 'te4', name: '苍鹰狙击', level: 9, raceId: 'elf', jobId: 'sniper', x: 10, y: 4, facing: FACING.W, equipmentIds: ['hunters_bow'], statOverrides: { hp: 68, atk: 21, spd: 23 } },
         { id: 'te5', name: '暗影死灵', level: 9, raceId: 'arcane_kin', jobId: 'necromancer', x: 9, y: 3, facing: FACING.W, equipmentIds: ['soul_lantern'], statOverrides: { hp: 72, mag: 20, spd: 20 } },
+      ],
+    },
+    {
+      name: '发条构装与幽影收割队',
+      terrain: { '5,1': TERRAIN.OBSTACLE, '5,3': TERRAIN.OBSTACLE, '8,2': TERRAIN.MANA_CIRCLE, '6,2': TERRAIN.HAZARD },
+      enemyUnits: [
+        { id: 'te1', name: '发条构装巨像', level: 9, raceId: 'dwarf', jobId: 'clockwork_sentinel', x: 7, y: 2, facing: FACING.W, statOverrides: { hp: 160, atk: 20, mag: 16, def: 15, spd: 16 } },
+        { id: 'te2', name: '噬金宝箱怪', level: 9, raceId: 'dwarf', jobId: 'mimic_chest', x: 7, y: 3, facing: FACING.W, statOverrides: { hp: 105, atk: 23, def: 12, spd: 21 } },
+        { id: 'te3', name: '噬影恶灵', level: 9, raceId: 'arcane_kin', jobId: 'shadow_wraith', x: 8, y: 0, facing: FACING.W, statOverrides: { hp: 80, atk: 23, spd: 25 } },
+        { id: 'te4', name: '噬魂灵吸怪', level: 9, raceId: 'arcane_kin', jobId: 'mind_flayer', x: 9, y: 1, facing: FACING.W, statOverrides: { hp: 84, mag: 22, spd: 21 } },
+        { id: 'te5', name: '荆棘邪教徒', level: 9, raceId: 'arcane_kin', jobId: 'thorn_cultist', x: 9, y: 4, facing: FACING.W, statOverrides: { hp: 78, mag: 20, spd: 20 } },
       ],
     },
   ],

@@ -18,7 +18,9 @@ import {
   claimLootOption,
   createTowerRun,
   enterNode,
+  finishEvent,
   forgeShopItem,
+  getEventOptionAvailability,
   getReachableNodes,
   inscribeLegacyHero,
   leaveShop,
@@ -48,6 +50,9 @@ export class TowerViewController {
     };
     this.inscribedIdsThisEnd = new Set();
     this.lastEventFeedback = null;
+    this.pendingResultModal = null;
+    this.eventError = null;
+    this.shopFeedback = null;
   }
 
   loadSavedRun() {
@@ -106,7 +111,8 @@ export class TowerViewController {
     const hudHtml = this.renderHud();
     let bodyHtml = '';
     const scr = this.run.pendingScreen;
-    if (scr === 'LOOT') bodyHtml = this.renderLootScreen();
+    if (this.pendingResultModal) bodyHtml = this.renderResultPanel(this.pendingResultModal);
+    else if (scr === 'LOOT') bodyHtml = this.renderLootScreen();
     else if (scr === 'CAMPFIRE') bodyHtml = this.renderCampfireScreen();
     else if (scr === 'SHOP') bodyHtml = this.renderShopScreen();
     else if (scr === 'EVENT') bodyHtml = this.renderEventScreen();
@@ -116,7 +122,7 @@ export class TowerViewController {
     this.rootEl.innerHTML = `${hudHtml}${bodyHtml}`;
     this.bindHudEvents();
     this.bindBodyEvents();
-    if (scr === 'MAP') {
+    if (scr === 'MAP' && !this.pendingResultModal) {
       requestAnimationFrame(() => {
         const reach = this.rootEl.querySelector('.tower-node-btn.reachable');
         if (reach) {
@@ -504,12 +510,17 @@ export class TowerViewController {
             )
             .join('');
 
+    const feedbackHtml = this.shopFeedback
+      ? `<div class="tower-feedback-banner ${this.shopFeedback.ok ? 'ok' : 'err'}">${this.shopFeedback.text}</div>`
+      : '';
+
     return `
       <div class="tower-panel">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <h2>🏪 旅商与铁匠铺（当前金币：${this.run.gold} G）</h2>
           <button id="btn-shop-leave" class="btn btn-gold">🚪 离开商店继续攀登</button>
         </div>
+        ${feedbackHtml}
         <div class="tower-loot-grid">${offersHtml}</div>
         <div style="border-top:1px solid #382c4d;padding-top:10px;">
           <div style="font-size:12.5px;color:#fde68a;margin-bottom:6px;">🔨 铁匠锻造台（强化 +1 提升 35% 属性并增加装备卡牌份数）：</div>
@@ -519,28 +530,56 @@ export class TowerViewController {
     `;
   }
 
+  renderResultPanel(res) {
+    const detailsHtml = (res.details || [])
+      .map((line) => `<li>${line}</li>`)
+      .join('');
+    return `
+      <div class="tower-panel">
+        <h2>${res.title || '✨ 结算结果'}</h2>
+        <div class="tower-result-box">
+          <div style="font-size:14.5px;font-weight:700;color:#fef3c7;">${res.summary || ''}</div>
+          ${detailsHtml ? `<ul class="tower-result-details">${detailsHtml}</ul>` : ''}
+        </div>
+        <div><button id="btn-result-panel-done" class="btn btn-gold">继续攀登高塔 →</button></div>
+      </div>
+    `;
+  }
+
   renderEventScreen() {
     const ev = this.run.pendingEvent;
     if (!ev) return '';
-    if (this.lastEventFeedback) {
+    if (ev.resolved && ev.resolution) {
+      const r = ev.resolution;
+      const detailsHtml = (r.details || [])
+        .map((line) => `<li>${line}</li>`)
+        .join('');
       return `
         <div class="tower-panel">
-          <h2>${ev.title}</h2>
-          <div style="font-size:14px;color:#fef3c7;line-height:1.6;">${this.lastEventFeedback}</div>
+          <h2>${ev.title} · 奇遇结算</h2>
+          <div style="font-size:12px;color:#94a3b8;">已选择：${r.chosenLabel}</div>
+          <div class="tower-result-box">
+            <div style="font-size:14.5px;font-weight:700;color:#fef3c7;">${r.summary}</div>
+            ${detailsHtml ? `<ul class="tower-result-details">${detailsHtml}</ul>` : ''}
+          </div>
           <div><button id="btn-event-done" class="btn btn-gold">继续攀登高塔 →</button></div>
         </div>
       `;
     }
+    const errHtml = this.eventError
+      ? `<div class="tower-feedback-banner err">${this.eventError}</div>`
+      : '';
     const optsHtml = ev.options
-      .map(
-        (opt, idx) =>
-          `<button class="btn btn-primary" style="text-align:left;padding:10px 14px;font-size:13px;" data-event-opt="${idx}">${opt.label}</button>`
-      )
+      .map((opt, idx) => {
+        const avail = getEventOptionAvailability(this.run, opt);
+        return `<button class="btn btn-primary" style="text-align:left;padding:10px 14px;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:10px;" data-event-opt="${idx}" ${!avail.available ? 'disabled' : ''}><span>${opt.label}</span>${!avail.available ? `<span class="tower-opt-disabled-tag">${avail.reason}</span>` : ''}</button>`;
+      })
       .join('');
     return `
       <div class="tower-panel">
         <h2>${ev.title}</h2>
         <div style="font-size:13.5px;color:#cbd5e1;line-height:1.6;">${ev.desc}</div>
+        ${errHtml}
         <div style="display:flex;flex-direction:column;gap:8px;">${optsHtml}</div>
       </div>
     `;
@@ -592,12 +631,20 @@ export class TowerViewController {
     this.rootEl.querySelector('#btn-tower-abandon')?.addEventListener('click', () => {
       this.run = null;
       this.lastEventFeedback = null;
+      this.pendingResultModal = null;
+      this.eventError = null;
+      this.shopFeedback = null;
       this.saveRun();
       this.render();
     });
   }
 
   bindBodyEvents() {
+    this.rootEl.querySelector('#btn-result-panel-done')?.addEventListener('click', () => {
+      this.pendingResultModal = null;
+      this.render();
+    });
+
     this.rootEl.querySelectorAll('[data-node-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nid = btn.getAttribute('data-node-id');
@@ -605,6 +652,9 @@ export class TowerViewController {
         const res = enterNode(this.run, nid);
         if (!res.ok) return;
         this.lastEventFeedback = null;
+        this.pendingResultModal = null;
+        this.eventError = null;
+        this.shopFeedback = null;
         this.saveRun();
         if (this.run.pendingScreen === 'BATTLE_PREP') {
           this.onLaunchBattle(this.run, res.node, res.stage, prevMeta);
@@ -640,33 +690,42 @@ export class TowerViewController {
 
     this.rootEl.querySelectorAll('[data-camp]').forEach((el) => {
       el.addEventListener('click', () => {
-        applyCampfireChoice(this.run, el.getAttribute('data-camp'));
+        const res = applyCampfireChoice(this.run, el.getAttribute('data-camp'));
+        if (res.ok && res.result) {
+          this.pendingResultModal = res.result;
+        }
         this.saveRun();
         this.render();
       });
     });
     this.rootEl.querySelector('#btn-camp-forge')?.addEventListener('click', () => {
       const sel = this.rootEl.querySelector('#camp-forge-select');
-      applyCampfireChoice(this.run, 'FORGE', { eqId: sel?.value });
+      const res = applyCampfireChoice(this.run, 'FORGE', { eqId: sel?.value });
+      if (res.ok && res.result) {
+        this.pendingResultModal = res.result;
+      }
       this.saveRun();
       this.render();
     });
 
     this.rootEl.querySelectorAll('[data-buy-offer]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        buyShopOffer(this.run, Number(btn.getAttribute('data-buy-offer')));
+        const res = buyShopOffer(this.run, Number(btn.getAttribute('data-buy-offer')));
+        this.shopFeedback = { ok: res.ok, text: res.ok ? res.message : res.error };
         this.saveRun();
         this.render();
       });
     });
     this.rootEl.querySelectorAll('[data-shop-forge]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        forgeShopItem(this.run, btn.getAttribute('data-shop-forge'));
+        const res = forgeShopItem(this.run, btn.getAttribute('data-shop-forge'));
+        this.shopFeedback = { ok: res.ok, text: res.ok ? res.message : res.error };
         this.saveRun();
         this.render();
       });
     });
     this.rootEl.querySelector('#btn-shop-leave')?.addEventListener('click', () => {
+      this.shopFeedback = null;
       leaveShop(this.run);
       this.saveRun();
       this.render();
@@ -676,14 +735,20 @@ export class TowerViewController {
       btn.addEventListener('click', () => {
         const res = resolveEventOption(this.run, Number(btn.getAttribute('data-event-opt')));
         if (res.ok) {
-          this.lastEventFeedback = res.message;
+          this.eventError = null;
           this.saveRun();
+          this.render();
+        } else {
+          this.eventError = res.error || '当前无法选择此项';
           this.render();
         }
       });
     });
     this.rootEl.querySelector('#btn-event-done')?.addEventListener('click', () => {
       this.lastEventFeedback = null;
+      this.eventError = null;
+      finishEvent(this.run);
+      this.saveRun();
       this.render();
     });
 

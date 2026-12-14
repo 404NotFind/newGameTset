@@ -469,6 +469,130 @@ function renderHeroBody(jobId, pal) {
     return { cape, body };
   }
 
+  // spellblade / 8 个新增一/二/三级职业立绘
+  if (jobId === 'scout') {
+    cape = `<path d="M23 56 Q11 72 19 89 Q30 78 36 58 Z" fill="#0f766e" stroke="${INK}" stroke-width="2.4"/>`;
+    body = `
+      ${legs}
+      <path d="M33 50 L63 50 L61 86 L35 86 Z" fill="#0d9488" stroke="${INK}" stroke-width="2.5"/>
+      <path d="M36 52 L60 72" stroke="#fde047" stroke-width="2.5"/>
+      <circle cx="48" cy="34" r="13" fill="${pal.skin}" stroke="${INK}" stroke-width="2.3"/>
+      <path d="M31 31 Q35 14 48 13 Q61 14 65 31 L56 23 L40 23 Z" fill="#115e59" stroke="${INK}" stroke-width="2.3"/>
+      <circle cx="45" cy="34" r="2.1" fill="${pal.eye}"/>
+      <circle cx="54" cy="34" r="2.1" fill="${pal.eye}"/>
+    `;
+    return { cape, body };
+  }
+
+  if (jobId === 'templar') {
+    cape = `<path d="M20 92 L30 48 L66 48 L76 92 Q48 98 20 92 Z" fill="#b45309" stroke="${INK}" stroke-width="2.5"/>`;
+    body = `
+      ${armoredBootsLegs}
+      <path d="M31 50 L65 50 L62 88 L34 88 Z" fill="#f8fafc" stroke="${INK}" stroke-width="2.6"/>
+      <path d="M48 53 L48 82 M38 64 L58 64" stroke="#f59e0b" stroke-width="3.2" stroke-linecap="round"/>
+      <ellipse cx="30" cy="54" rx="9" ry="7" fill="${pal.goldHi}" stroke="${INK}" stroke-width="2.3"/>
+      <ellipse cx="66" cy="54" rx="9" ry="7" fill="${pal.goldHi}" stroke="${INK}" stroke-width="2.3"/>
+      <circle cx="48" cy="34" r="13.5" fill="${pal.skin}" stroke="${INK}" stroke-width="2.4"/>
+      <path d="M34 30 Q36 14 48 13 Q60 14 62 30 Z" fill="${pal.goldHi}" stroke="${INK}" stroke-width="2.4"/>
+      <circle cx="45" cy="34" r="2.1" fill="${pal.eye}"/>
+      <circle cx="54" cy="34" r="2.1" fill="${pal.eye}"/>
+    `;
+    return { cape, body };
+  }
+
+  if (jobId === 'elementalist') {
+    cape = `<path d="M21 94 L32 48 L64 48 L75 94 Q48 101 21 94 Z" fill="#0284c7" stroke="${INK}" stroke-width="2.4"/>`;
+    body = `
+      ${legs}
+      <path d="M28 96 L35 50 L61 50 L68 96 Q48 101 28 96 Z" fill="#0369a1" stroke="${INK}" stroke-width="2.5"/>
+      <polygon points="48,54 57,68 48,80 39,68" fill="#38bdf8" stroke="${INK}" stroke-width="2"/>
+      <circle cx="48" cy="34" r="12.5" fill="${pal.skin}" stroke="${INK}" stroke-width="2.3"/>
+      <path d="M33 27 Q48 14 63 27 L58 17 L48 22 L38 17 Z" fill="#38bdf8" stroke="${INK}" stroke-width="2.2"/>
+      <circle cx="45" cy="34" r="2.2" fill="#e0f2fe"/>
+      <circle cx="54" cy="34" r="2.2" fill="#e0f2fe"/>
+    `;
+    return { cape, body };
+  }
+
+  if (jobId === 'royal_commander') {
+    cape = `<path d="M18 95 L29 48 L67 48 L78 95 Q48 103 18 95 Z" fill="#991b1b" stroke="${INK}" stroke-width="2.6"/>`;
+    body = `
+      ${armoredBootsLegs}
+      <path d="M31 49 L65 49 L62 88 L34 88 Z" fill="#1e3a8a" stroke="${INK}" stroke-width="2.6"/>
+      <path d="M36 53 L60 53 L57 76 L39 76 Z" fill="#facc15" stroke="${INK}" stroke-width="2"/>
+      <polygon points="23,54 35,45 36,59" fill="#fde047" stroke="${INK}" stroke-width="2.2"/>
+      <polygon points="73,54 61,45 60,59" fill="#fde047" stroke="${INK}" stroke-width="2.2"/>
+      <circle cx="48" cy="34" r="13.5" fill="${pal.skin}" stroke="${INK}" stroke-width="2.4"/>
+      <polygon points="34,26 39,11 48,19 57,11 62,26" fill="#fde047" stroke="${INK}" stroke-width="2.3" stroke-linejoin="round"/>
+      <circle cx="45" cy="34" r="2.2" fill="#38bdf8"/>
+      <circle cx="54" cy="34" r="2.2" fill="#38bdf8"/>
+    `;
+    return { cape, body };
+  }
+
+  if (jobId === 'dragon_sovereign') {
+    cape = `<path d="M18 62 L6 32 L34 52 Z M78 62 L90 32 L62 52 Z" fill="#991b1b" stroke="${INK}" stroke-width="2.5"/>`;
+    body = `
+      ${armoredBootsLegs}
+      <path d="M30 49 L66 49 L63 87 L33 87 Z" fill="#7f1d1d" stroke="${INK}" stroke-width="2.6"/>
+      <path d="M38 54 L58 54 L54 78 L42 78 Z" fill="#f59e0b" stroke="${INK}" stroke-width="2"/>
+      <polygon points="22,55 34,44 37,60" fill="#dc2626" stroke="${INK}" stroke-width="2.2"/>
+      <polygon points="74,55 62,44 59,60" fill="#dc2626" stroke="${INK}" stroke-width="2.2"/>
+      <circle cx="48" cy="34" r="13.5" fill="${pal.skin}" stroke="${INK}" stroke-width="2.4"/>
+      <path d="M36 24 L25 6 L43 18 Z M60 24 L71 6 L53 18 Z" fill="#fde047" stroke="${INK}" stroke-width="2.2"/>
+      <circle cx="45" cy="34" r="2.3" fill="#fef08a"/>
+      <circle cx="54" cy="34" r="2.3" fill="#fef08a"/>
+    `;
+    return { cape, body };
+  }
+
+  if (jobId === 'starlight_archer') {
+    cape = `<path d="M21 94 L32 49 L64 49 L75 94 Q48 100 21 94 Z" fill="#065f46" stroke="${INK}" stroke-width="2.4"/>`;
+    body = `
+      ${legs}
+      <path d="M30 93 L35 50 L61 50 L66 93 Q48 99 30 93 Z" fill="#047857" stroke="${INK}" stroke-width="2.5"/>
+      <path d="M38 56 L58 56 L48 75 Z" fill="#fef08a" stroke="${INK}" stroke-width="1.8"/>
+      <circle cx="48" cy="34" r="12.5" fill="${pal.skin}" stroke="${INK}" stroke-width="2.3"/>
+      <circle cx="48" cy="18" r="5" fill="#fef08a" stroke="${INK}" stroke-width="2"/>
+      <path d="M34 25 Q48 16 62 25" stroke="#34d399" stroke-width="3.2" fill="none"/>
+      <circle cx="45" cy="34" r="2.2" fill="#34d399"/>
+      <circle cx="54" cy="34" r="2.2" fill="#34d399"/>
+    `;
+    return { cape, body };
+  }
+
+  if (jobId === 'archmage') {
+    cape = `<path d="M18 98 L30 48 L66 48 L78 98 Q48 106 18 98 Z" fill="#312e81" stroke="${INK}" stroke-width="2.5"/>`;
+    body = `
+      ${legs}
+      <path d="M25 99 L34 50 L62 50 L71 99 Q48 105 25 99 Z" fill="#4338ca" stroke="${INK}" stroke-width="2.6"/>
+      <circle cx="48" cy="68" r="8" fill="#c084fc" stroke="#fde047" stroke-width="2"/>
+      <circle cx="48" cy="34" r="12.5" fill="${pal.skin}" stroke="${INK}" stroke-width="2.3"/>
+      <circle cx="48" cy="14" r="14" fill="none" stroke="#fde047" stroke-width="2" stroke-dasharray="4 3"/>
+      <path d="M33 27 L48 6 L63 27 Z" fill="#312e81" stroke="${INK}" stroke-width="2.3"/>
+      <circle cx="45" cy="34" r="2.2" fill="#e879f9"/>
+      <circle cx="54" cy="34" r="2.2" fill="#e879f9"/>
+    `;
+    return { cape, body };
+  }
+
+  if (jobId === 'rune_smith') {
+    cape = `<path d="M22 90 L31 50 L65 50 L74 90 Q48 96 22 90 Z" fill="#78350f" stroke="${INK}" stroke-width="2.5"/>`;
+    body = `
+      ${armoredBootsLegs}
+      <path d="M30 50 L66 50 L64 87 L32 87 Z" fill="#92400e" stroke="${INK}" stroke-width="2.6"/>
+      <rect x="35" y="57" width="26" height="18" rx="3" fill="#475569" stroke="${INK}" stroke-width="2"/>
+      <circle cx="48" cy="66" r="4.5" fill="#38bdf8"/>
+      <circle cx="48" cy="34" r="13.5" fill="${pal.skin}" stroke="${INK}" stroke-width="2.4"/>
+      <rect x="34" y="19" width="28" height="10" rx="3" fill="#64748b" stroke="${INK}" stroke-width="2.2"/>
+      <circle cx="42" cy="24" r="3.5" fill="#fbbf24"/>
+      <circle cx="54" cy="24" r="3.5" fill="#fbbf24"/>
+      <circle cx="45" cy="34" r="2.1" fill="${pal.eye}"/>
+      <circle cx="54" cy="34" r="2.1" fill="${pal.eye}"/>
+    `;
+    return { cape, body };
+  }
+
   // spellblade / default
   body = `
     ${armoredBootsLegs}
@@ -559,6 +683,112 @@ function renderMonsterSvg(jobId, className, pal) {
     </svg>`;
   }
 
+  if (jobId === 'crystal_slime') {
+    return `<svg class="${className}" viewBox="0 0 96 112" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+      <g class="char-body">
+        <path d="M18 92 Q14 50 48 38 Q82 50 78 92 Q66 104 48 104 Q30 104 18 92 Z" fill="#22c55e" stroke="${INK}" stroke-width="2.8" opacity="0.92"/>
+        <path d="M27 78 Q28 52 48 45 Q66 52 67 78" fill="#86efac" opacity="0.45"/>
+        <polygon points="48,54 57,68 48,80 39,68" fill="#38bdf8" stroke="${INK}" stroke-width="2.2"/>
+        <circle cx="38" cy="72" r="3.5" fill="#0f172a"/>
+        <circle cx="58" cy="72" r="3.5" fill="#0f172a"/>
+        <circle cx="36" cy="54" r="4" fill="#bbf7d0"/>
+      </g>
+    </svg>`;
+  }
+
+  if (jobId === 'obsidian_gargoyle') {
+    return `<svg class="${className}" viewBox="0 0 96 112" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+      <g class="char-cape">
+        <path d="M36 56 L10 22 L18 62 L34 68 Z" fill="#334155" stroke="${INK}" stroke-width="2.6"/>
+        <path d="M60 56 L86 22 L78 62 L62 68 Z" fill="#334155" stroke="${INK}" stroke-width="2.6"/>
+      </g>
+      <g class="char-body">
+        <path d="M34 86 L44 86 L41 108 L31 108 Z" fill="#475569" stroke="${INK}" stroke-width="2.4"/>
+        <path d="M52 86 L62 86 L65 108 L55 108 Z" fill="#475569" stroke="${INK}" stroke-width="2.4"/>
+        <path d="M31 50 L65 50 L61 88 L35 88 Z" fill="#64748b" stroke="${INK}" stroke-width="2.6"/>
+        <circle cx="48" cy="34" r="13" fill="#475569" stroke="${INK}" stroke-width="2.5"/>
+        <path d="M37 24 L29 10 L43 20 Z M59 24 L67 10 L53 20 Z" fill="#334155" stroke="${INK}" stroke-width="2"/>
+        <circle cx="44" cy="34" r="2.6" fill="#f43f5e"/>
+        <circle cx="54" cy="34" r="2.6" fill="#f43f5e"/>
+      </g>
+    </svg>`;
+  }
+
+  if (jobId === 'mimic_chest') {
+    return `<svg class="${className}" viewBox="0 0 96 112" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+      <g class="char-body">
+        <rect x="20" y="62" width="56" height="36" rx="4" fill="#92400e" stroke="${INK}" stroke-width="2.8"/>
+        <path d="M18 52 Q48 28 78 52 L74 62 L22 62 Z" fill="#b45309" stroke="${INK}" stroke-width="2.8"/>
+        <rect x="20" y="60" width="56" height="8" fill="#1e1b2e"/>
+        <polygon points="26,62 31,70 36,62 42,70 48,62 54,70 60,62 66,70 71,62" fill="#f8fafc" stroke="${INK}" stroke-width="1.6"/>
+        <path d="M44 66 Q52 86 64 90" stroke="#f43f5e" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+        <circle cx="38" cy="48" r="3.4" fill="#fde047"/>
+        <circle cx="58" cy="48" r="3.4" fill="#fde047"/>
+      </g>
+    </svg>`;
+  }
+
+  if (jobId === 'mind_flayer') {
+    return `<svg class="${className}" viewBox="0 0 96 112" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+      <g class="char-cape">
+        <path d="M23 102 L32 48 L64 48 L73 102 Q48 108 23 102 Z" fill="#4c1d95" stroke="${INK}" stroke-width="2.5"/>
+      </g>
+      <g class="char-body">
+        <path d="M29 102 L36 50 L60 50 L67 102 Z" fill="#5b21b6" stroke="${INK}" stroke-width="2.5"/>
+        <ellipse cx="48" cy="31" rx="15" ry="13" fill="#c084fc" stroke="${INK}" stroke-width="2.5"/>
+        <path d="M39 40 Q36 56 32 62 M45 42 Q44 58 43 65 M51 42 Q52 58 53 65 M57 40 Q60 56 64 62" stroke="#a855f7" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+        <circle cx="43" cy="31" r="2.8" fill="#fef08a"/>
+        <circle cx="53" cy="31" r="2.8" fill="#fef08a"/>
+      </g>
+    </svg>`;
+  }
+
+  if (jobId === 'thorn_cultist') {
+    return `<svg class="${className}" viewBox="0 0 96 112" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+      <g class="char-cape">
+        <path d="M23 99 L32 48 L64 48 L73 99 Z" fill="#450a0a" stroke="${INK}" stroke-width="2.4"/>
+      </g>
+      <g class="char-body">
+        <path d="M28 102 L35 50 L61 50 L68 102 Z" fill="#881337" stroke="${INK}" stroke-width="2.5"/>
+        <path d="M32 36 Q33 14 48 12 Q63 14 64 36 L60 52 L36 52 Z" fill="#9f1239" stroke="${INK}" stroke-width="2.5"/>
+        <circle cx="48" cy="34" r="10" fill="#180a16"/>
+        <circle cx="44" cy="34" r="2.5" fill="#fb7185"/>
+        <circle cx="52" cy="34" r="2.5" fill="#fb7185"/>
+      </g>
+      <g class="char-weapon">${renderPaperDollWeapon('soul_lantern', pal)}</g>
+    </svg>`;
+  }
+
+  if (jobId === 'clockwork_sentinel') {
+    return `<svg class="${className}" viewBox="0 0 108 118" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+      <g class="char-body">
+        <rect x="28" y="88" width="16" height="27" rx="3" fill="#92400e" stroke="${INK}" stroke-width="2.6"/>
+        <rect x="64" y="88" width="16" height="27" rx="3" fill="#92400e" stroke="${INK}" stroke-width="2.6"/>
+        <rect x="24" y="46" width="60" height="44" rx="8" fill="#d97706" stroke="${INK}" stroke-width="2.8"/>
+        <circle cx="54" cy="68" r="11" fill="#1e293b" stroke="#fbbf24" stroke-width="2.4"/>
+        <circle cx="54" cy="68" r="5" fill="#38bdf8"/>
+        <rect x="38" y="20" width="32" height="24" rx="5" fill="#b45309" stroke="${INK}" stroke-width="2.6"/>
+        <rect x="42" y="29" width="24" height="6" rx="2" fill="#38bdf8"/>
+      </g>
+      <g class="char-weapon">${renderPaperDollWeapon('gunblade_cannon', pal)}</g>
+    </svg>`;
+  }
+
+  if (jobId === 'shadow_wraith') {
+    return `<svg class="${className}" viewBox="0 0 96 112" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+      <g class="char-body">
+        <path d="M27 98 Q36 86 42 98 Q48 86 54 98 Q62 86 69 98 L63 48 L33 48 Z" fill="#1e1b4b" stroke="${INK}" stroke-width="2.5"/>
+        <path d="M32 38 Q34 15 48 14 Q62 15 64 38 L58 50 L38 50 Z" fill="#312e81" stroke="${INK}" stroke-width="2.5"/>
+        <circle cx="44" cy="34" r="2.8" fill="#818cf8"/>
+        <circle cx="53" cy="34" r="2.8" fill="#818cf8"/>
+      </g>
+      <g class="char-weapon">
+        <line x1="68" y1="88" x2="82" y2="20" stroke="#475569" stroke-width="4" stroke-linecap="round"/>
+        <path d="M82 20 C62 12 46 22 44 35 C58 26 70 26 82 20 Z" fill="#a5b4fc" stroke="${INK}" stroke-width="2.2"/>
+      </g>
+    </svg>`;
+  }
+
   // crimson_wyrm Boss (132x128 展翼古龙 Boss)
   return `<svg class="${className}" viewBox="0 0 132 128" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
     <g class="char-cape">
@@ -608,13 +838,7 @@ export function getCharacterPortraitSvg(
 ) {
   const pal = getPalette(team, raceId);
 
-  if (
-    jobId === 'goblin_sapper' ||
-    jobId === 'void_eye' ||
-    jobId === 'bone_behemoth' ||
-    jobId === 'frost_lich' ||
-    jobId === 'crimson_wyrm'
-  ) {
+  if (getJob(jobId)?.isMonster) {
     return renderMonsterSvg(jobId, className, pal);
   }
 

@@ -5,9 +5,9 @@ import {
   HIT_MULTIPLIER,
   TERRAIN,
 } from '../data/constants.js';
-import { SKILLS } from '../data/skills.js';
+import { PASSIVE_SKILLS, SKILLS } from '../data/skills.js';
 import { CARD_TIMING, CARDS } from '../data/cards.js';
-import { EQUIPMENT } from '../data/jobs.js';
+import { EQUIPMENT, getJob, getJobTargetingStrategy } from '../data/jobs.js';
 import {
   findAdvanceMoveToward,
   getFacingToward,
@@ -105,10 +105,13 @@ export function computeDamageEstimate(state, attacker, attackerPos, target, spec
   }
 
   let armorIgnore = Math.min(0.75, (spec.armorIgnore || 0) + (synAtk.armorPen || 0));
-  if (spec.damageType === 'MAGICAL' && attacker.passiveSkillId === 'curse_aura') {
+  if (spec.damageType === 'MAGICAL' && (attacker.passiveSkillId === 'curse_aura' || attacker.passiveSkillId === 'psionic_drain')) {
     armorIgnore = Math.min(0.75, armorIgnore + 0.2);
   }
   if ((spec.damageType === 'PHYSICAL' || spec.damageType === 'HYBRID') && attacker.passiveSkillId === 'volatile_mix') {
+    armorIgnore = Math.min(0.75, armorIgnore + 0.15);
+  }
+  if (attacker.passiveSkillId === 'starlight_sight' && (spec.range || 1) >= 3) {
     armorIgnore = Math.min(0.75, armorIgnore + 0.15);
   }
 
@@ -145,17 +148,18 @@ export function computeDamageEstimate(state, attacker, attackerPos, target, spec
   if (spec.isBasicAttack && attacker.passiveSkillId === 'concentration') {
     raw *= 1.1;
   }
-  const ignoreFront = Boolean(spec.ignoreFrontBlock || attacker.passiveSkillId === 'concentration');
-  if (
-    hitDir === HIT_DIRECTION.FRONT &&
-    !ignoreFront &&
-    (effectiveTarget.passiveSkillId === 'front_guard' || (effectiveTarget.passives || []).includes('front_guard'))
-  ) {
-    raw *= Math.max(0.55, 0.85 - (synDef.frontBlockBonus || 0));
-  } else if (hitDir === HIT_DIRECTION.FRONT && !ignoreFront && effectiveTarget.passiveSkillId === 'bone_bulwark') {
-    raw *= Math.max(0.5, 0.75 - (synDef.frontBlockBonus || 0));
-  } else if (hitDir === HIT_DIRECTION.FRONT && !ignoreFront && synDef.frontBlockBonus) {
-    raw *= 1 - synDef.frontBlockBonus;
+  const ignoreFront = Boolean(
+    spec.ignoreFrontBlock ||
+      attacker.passiveSkillId === 'concentration' ||
+      attacker.passiveSkillId === 'greedy_ambush'
+  );
+  const targetFrontBlock = PASSIVE_SKILLS[effectiveTarget.passiveSkillId]?.frontBlockPct || 0;
+  if (hitDir === HIT_DIRECTION.FRONT && !ignoreFront && (targetFrontBlock > 0 || synDef.frontBlockBonus)) {
+    const blockAmt = Math.min(0.5, targetFrontBlock + (synDef.frontBlockBonus || 0));
+    raw *= 1 - blockAmt;
+  }
+  if (effectiveTarget.passiveSkillId === 'slime_split_passive') {
+    raw *= 0.85;
   }
 
   const effDef = effectiveTarget.def * (1 - armorIgnore);
@@ -180,16 +184,22 @@ export function getBasicAttackStyle(unit) {
     const style = EQUIPMENT[eid]?.weaponStyle;
     if (style) return style;
   }
-  if (unit.jobId === 'sniper' || unit.jobId === 'alchemist') return 'bow';
+  const jobStyle = getJob(unit.jobId)?.weaponStyle;
+  if (jobStyle) return jobStyle;
+  if (unit.jobId === 'sniper' || unit.jobId === 'alchemist' || unit.jobId === 'scout' || unit.jobId === 'starlight_archer') return 'bow';
   if (
     unit.jobId === 'black_mage' ||
     unit.jobId === 'white_mage' ||
     unit.jobId === 'time_mage' ||
     unit.jobId === 'necromancer' ||
     unit.jobId === 'bard' ||
+    unit.jobId === 'elementalist' ||
+    unit.jobId === 'archmage' ||
     unit.jobId === 'void_eye' ||
     unit.jobId === 'frost_lich' ||
-    unit.jobId === 'crimson_wyrm'
+    unit.jobId === 'crimson_wyrm' ||
+    unit.jobId === 'mind_flayer' ||
+    unit.jobId === 'thorn_cultist'
   ) {
     return 'staff';
   }
@@ -297,7 +307,11 @@ export function resolveActionSpec(unit) {
       shieldGainRatio: sDef.shieldGainRatio || 0,
       ctDrain: sDef.ctDrain || 0,
       ctGrant: sDef.ctGrant || 0,
+      selfCtGain: sDef.selfCtGain || 0,
+      selfShieldFlat: sDef.selfShieldFlat || 0,
+      allyAuraCtGrant: sDef.allyAuraCtGrant || 0,
       isJumpSkill: Boolean(sDef.isJumpSkill),
+      resetsTarget: Boolean(sDef.resetsTarget),
       consumesSp: true,
       isBasicAttack: false,
       armorIgnore: sDef.armorIgnore || 0,
@@ -790,6 +804,68 @@ function resolveSkyLandingSpot(state, unit) {
 }
 
 /**
+ * 依据职业索敌特性选定默认攻击目标（优先在“移动+攻击范围”内筛选，无则面向全场敌人）
+ */
+export function selectDefaultTarget(state, unit, options = {}) {
+  const enemies = state.units.filter((u) => u.alive && !u.airborne && u.team !== unit.team);
+  if (enemies.length === 0) return null;
+
+  const atkRange = options.rangeOverride ?? unit.rng ?? 1;
+  const reachable = options.reachable || getReachableTiles(state, unit);
+  const inEngageRange = enemies.filter((e) =>
+    reachable.some((tile) => manhattan(tile, e) <= atkRange)
+  );
+  const pool = inEngageRange.length > 0 ? [...inEngageRange] : [...enemies];
+  const strategy = getJobTargetingStrategy(unit.jobId);
+
+  pool.sort((a, b) => {
+    if (strategy.id === 'farthest') {
+      return (
+        manhattan(unit, b) - manhattan(unit, a) ||
+        a.hp - b.hp ||
+        a.orderIndex - b.orderIndex
+      );
+    }
+    if (strategy.id === 'lowest_hp') {
+      return (
+        a.hp - b.hp ||
+        manhattan(unit, a) - manhattan(unit, b) ||
+        a.orderIndex - b.orderIndex
+      );
+    }
+    if (strategy.id === 'highest_threat') {
+      const threatA = Math.max(a.atk || 0, a.mag || 0);
+      const threatB = Math.max(b.atk || 0, b.mag || 0);
+      return (
+        threatB - threatA ||
+        manhattan(unit, a) - manhattan(unit, b) ||
+        a.orderIndex - b.orderIndex
+      );
+    }
+    return (
+      manhattan(unit, a) - manhattan(unit, b) ||
+      a.hp - b.hp ||
+      a.orderIndex - b.orderIndex
+    );
+  });
+
+  const chosen = pool[0];
+  return {
+    target: chosen,
+    strategy,
+    inRangeNow: manhattan(unit, chosen) <= atkRange,
+    inEngageRange: inEngageRange.length > 0,
+  };
+}
+
+function getSafeTier(opt) {
+  const d = opt.cand.minEnemyDist ?? opt.cand.minDist;
+  if (d >= 3) return 2;
+  if (d === 2) return 1;
+  return 0;
+}
+
+/**
  * 核心确定性推演函数：供 Intent Preview 与 Turn Execution 共同调用！
  */
 export function predictUnitAction(state, unitId) {
@@ -849,14 +925,6 @@ export function predictUnitAction(state, unitId) {
   const reachable = getReachableTiles(state, unit);
   const allOptions = [];
 
-  // 自走棋索敌锁定：仅在使用普通攻击且原锁定目标依然存活、处于地面时生效
-  const lockedTarget =
-    primarySpec.isBasicAttack && unit.lockedTargetId
-      ? state.units.find(
-          (u) => u.id === unit.lockedTargetId && u.alive && !u.airborne && u.team !== unit.team
-        )
-      : null;
-
   for (const tile of reachable) {
     const cands = enumerateCandidatesForTile(state, unit, tile, primarySpec);
     for (const cand of cands) {
@@ -864,15 +932,61 @@ export function predictUnitAction(state, unitId) {
     }
   }
 
-  let candidatePool = allOptions;
-  if (lockedTarget) {
-    candidatePool = allOptions.filter((opt) =>
-      opt.cand.targets.some((t) => t.unitId === lockedTarget.id)
-    );
+  let candidatePool = [];
+  let focusTarget = null;
+
+  if (primarySpec.targetType === 'ALLY') {
+    const stayAllies = allOptions.filter((opt) => opt.tile.cost === 0);
+    candidatePool = stayAllies.length > 0 ? stayAllies : allOptions;
+    candidatePool.sort(compareAttackOption);
+  } else {
+    // 自走棋核心锁定：无论普攻还是技能/常规卡牌，只要 lockedTargetId 存活在地面即持续专注同一目标
+    const lockedTarget = unit.lockedTargetId
+      ? state.units.find(
+          (u) => u.id === unit.lockedTargetId && u.alive && !u.airborne && u.team !== unit.team
+        )
+      : null;
+    focusTarget =
+      lockedTarget ||
+      selectDefaultTarget(state, unit, {
+        rangeOverride: primarySpec.range,
+        reachable,
+      })?.target ||
+      null;
+
+    const focusOptions = focusTarget
+      ? allOptions.filter((opt) => opt.cand.targets.some((t) => t.unitId === focusTarget.id))
+      : [];
+
+    if (focusOptions.length > 0) {
+      const stayOptions = focusOptions.filter((opt) => opt.tile.cost === 0);
+      if (stayOptions.length > 0) {
+        // 原地即可攻击到锁定目标 -> 站桩对决绝不额外位移
+        candidatePool = stayOptions;
+        candidatePool.sort(compareAttackOption);
+      } else {
+        // 原地够不到时才移动至最短可达攻击位（远程兼顾安全距离）
+        const isRangedSpec = primarySpec.range >= 3 && !primarySpec.isJumpSkill;
+        candidatePool = focusOptions;
+        candidatePool.sort((a, b) => {
+          if (isRangedSpec) {
+            const sa = getSafeTier(a);
+            const sb = getSafeTier(b);
+            if (sa !== sb) return sb - sa;
+          }
+          if (a.tile.cost !== b.tile.cost) return a.tile.cost - b.tile.cost;
+          return compareAttackOption(a, b);
+        });
+      }
+    } else if (allOptions.length > 0 && primarySpec.shape === 'PIERCING_LINE') {
+      // 特殊几何兜底：直线贯通箭被石柱遮挡无法穿过锁定目标时，优先原地顺带打击可命中路线
+      const stayFallback = allOptions.filter((opt) => opt.tile.cost === 0);
+      candidatePool = stayFallback.length > 0 ? stayFallback : allOptions;
+      candidatePool.sort(compareAttackOption);
+    }
   }
 
   if (candidatePool.length > 0) {
-    candidatePool.sort(compareAttackOption);
     const best = candidatePool[0];
     const moved = best.tile.x !== unit.x || best.tile.y !== unit.y;
     const endFacing = best.cand.targets.length > 0
@@ -902,12 +1016,12 @@ export function predictUnitAction(state, unitId) {
     };
   }
 
-  // 无合法攻击/治疗目标时：若处于目标锁定态则优先追击锁定目标，否则追踪最近地面敌人
+  // 无合法攻击/治疗目标时：专注追击当前锁定/默认目标，不临时更换附近其他单位
   const enemies = state.units
     .filter((u) => u.alive && !u.airborne && u.team !== unit.team)
     .sort((a, b) => manhattan(unit, a) - manhattan(unit, b) || a.orderIndex - b.orderIndex);
 
-  const chaseTarget = lockedTarget || enemies[0];
+  const chaseTarget = focusTarget || enemies[0];
   const desiredRange = primarySpec.range >= 3 ? primarySpec.range : 1;
   if (chaseTarget) {
     const advance = findAdvanceMoveToward(state, unit, chaseTarget, desiredRange);

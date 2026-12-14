@@ -14,6 +14,7 @@ import {
   MAX_UNIT_LEVEL,
   PLAYER_ROSTER,
 } from '../data/jobs.js';
+import { RACES } from '../data/races.js';
 import { PASSIVE_SKILLS, REACTION_SKILLS, SKILLS } from '../data/skills.js';
 import {
   getDeployCapForFloor,
@@ -134,7 +135,7 @@ function getDroppableEquipmentPool() {
 
 export function getHeroJobUnlockStatus(run, hero, jobId) {
   const job = JOBS[jobId];
-  if (!job) return { unlocked: false, mastered: false, progress: 0, need: 1, missingText: '未知职业', tier: 1 };
+  if (!job) return { unlocked: false, raceLocked: false, mastered: false, progress: 0, need: 1, missingText: '未知职业', tier: 1 };
   const masteryMap = hero?.jobMastery || {};
   const progress = masteryMap[jobId] || 0;
   const need = job.masteryNeed || 1;
@@ -142,8 +143,21 @@ export function getHeroJobUnlockStatus(run, hero, jobId) {
   const tier = job.tier || 1;
   const prereqs = job.prereqs || [];
 
+  if (job.raceOnly && hero?.raceId !== job.raceOnly) {
+    const raceName = RACES[job.raceOnly]?.name || job.raceOnly;
+    return {
+      unlocked: false,
+      raceLocked: true,
+      mastered,
+      progress,
+      need,
+      missingText: `仅限【${raceName}】专属职业`,
+      tier,
+    };
+  }
+
   if (tier <= 1 || hero?.jobId === jobId || run?.unlockedJobs?.includes(jobId)) {
-    return { unlocked: true, mastered, progress, need, missingText: '', tier };
+    return { unlocked: true, raceLocked: false, mastered, progress, need, missingText: '', tier };
   }
 
   const missing = [];
@@ -155,6 +169,7 @@ export function getHeroJobUnlockStatus(run, hero, jobId) {
   }
   return {
     unlocked: missing.length === 0,
+    raceLocked: false,
     mastered,
     progress,
     need,
@@ -164,7 +179,7 @@ export function getHeroJobUnlockStatus(run, hero, jobId) {
 }
 
 export function getHeroUnlockedSkillsForTower(run, hero) {
-  // 严格绑定到该角色：当前职业 + 本人已精通职业 + 本人习得的技能书，不再共享全队技能池
+  // 严格绑定到该角色：仅允许当前职业默认技能 + 本人已精通职业默认技能 + 本人习得秘籍；未精通的职业切换后不可保留其技能
   const active = new Set();
   const passive = new Set();
   const reaction = new Set();
@@ -172,9 +187,6 @@ export function getHeroUnlockedSkillsForTower(run, hero) {
   for (const sid of hero?.learnedSkills?.passive || []) passive.add(sid);
   for (const sid of hero?.learnedSkills?.reaction || []) reaction.add(sid);
   if (hero) {
-    if (hero.activeSkillId) active.add(hero.activeSkillId);
-    if (hero.passiveSkillId) passive.add(hero.passiveSkillId);
-    if (hero.reactionSkillId) reaction.add(hero.reactionSkillId);
     const jCur = JOBS[hero.jobId];
     if (jCur) {
       active.add(jCur.defaultSkill);
@@ -195,6 +207,65 @@ export function getHeroUnlockedSkillsForTower(run, hero) {
     passive: [...passive],
     reaction: [...reaction],
   };
+}
+
+export function sanitizeHeroSkillsForTower(run, hero) {
+  if (!hero || !JOBS[hero.jobId]) return hero;
+  const job = JOBS[hero.jobId];
+  const unlocked = getHeroUnlockedSkillsForTower(run, hero);
+  const prevPassive = hero.passiveSkillId;
+  if (!unlocked.active.includes(hero.activeSkillId)) {
+    hero.activeSkillId = job.defaultSkill;
+  }
+  if (!unlocked.passive.includes(hero.passiveSkillId)) {
+    hero.passiveSkillId = job.defaultPassive;
+  }
+  if (!unlocked.reaction.includes(hero.reactionSkillId)) {
+    hero.reactionSkillId = job.defaultReaction;
+  }
+  if (hero.passiveSkillId !== prevPassive && run) {
+    syncHeroMaxHp(run, hero);
+  }
+  return hero;
+}
+
+export function changeTowerHeroJob(run, heroTemplateId, newJobId) {
+  if (!run) return { ok: false, error: '无有效爬塔存档' };
+  const hero = run.roster.find((h) => h.templateId === heroTemplateId);
+  const job = JOBS[newJobId];
+  if (!hero || !job) return { ok: false, error: '无效的角色或职业' };
+  if (hero.jobId === newJobId) return { ok: true, hero };
+
+  const unlockSt = getHeroJobUnlockStatus(run, hero, newJobId);
+  if (!unlockSt.unlocked) {
+    return { ok: false, error: unlockSt.missingText || '尚未解锁该职业' };
+  }
+
+  hero.jobId = newJobId;
+  hero.activeSkillId = job.defaultSkill;
+  hero.passiveSkillId = job.defaultPassive;
+  hero.reactionSkillId = job.defaultReaction;
+
+  const compatibleEqs = (hero.equipmentIds || []).filter((eid) =>
+    isEquipmentAllowedForJob(eid, newJobId)
+  );
+  const hasWeapon = compatibleEqs.some((eid) => EQUIPMENT[eid]?.slot === 'weapon');
+  if (!hasWeapon) {
+    const invCand = (run.inventory || []).find(
+      (i) => EQUIPMENT[i.eqId]?.slot === 'weapon' && isEquipmentAllowedForJob(i.eqId, newJobId)
+    );
+    if (invCand) {
+      compatibleEqs.push(invCand.eqId);
+    } else {
+      const starterId = getStarterWeaponForJob(newJobId);
+      run.inventory.push({ uid: `inv_${++run.invSeq}`, eqId: starterId, upgradeLevel: 0 });
+      compatibleEqs.push(starterId);
+    }
+  }
+  hero.equipmentIds = compatibleEqs;
+  sanitizeHeroSkillsForTower(run, hero);
+  syncHeroMaxHp(run, hero);
+  return { ok: true, hero };
 }
 
 export function grantHeroExpAndMastery(run, hero, expGain = 0, jpGain = 0) {
@@ -331,7 +402,7 @@ export function createTowerRun({
   const isLoneWolf = pickedIds.length === 1;
   const roster = [];
   const inventory = [];
-  const unlockedJobs = new Set(['paladin', 'fighter', 'black_mage', 'white_mage', 'sniper']);
+  const unlockedJobs = new Set(['paladin', 'fighter', 'black_mage', 'white_mage', 'sniper', 'scout']);
   const unlockedActive = new Set();
   const unlockedPassive = new Set();
   const unlockedReaction = new Set();
@@ -471,20 +542,23 @@ function buildStageFromNode(run, node) {
     fixedDeckOrder: [],
     enemyInitialHand: node.type === TOWER_NODE_TYPES.BOSS ? ['dragon_breath'] : ['shield_guard'],
     terrain: { ...(tmpl.terrain || {}) },
-    playerUnits: getDeployedHeroes(run).map((h) => ({
-      templateId: h.templateId,
-      level: h.level || 1,
-      jobMastery: { ...(h.jobMastery || {}) },
-      x: h.x,
-      y: h.y,
-      facing: h.facing,
-      jobId: h.jobId,
-      equipmentIds: [...h.equipmentIds],
-      activeSkillId: h.activeSkillId,
-      passiveSkillId: h.passiveSkillId,
-      reactionSkillId: h.reactionSkillId,
-      disabledCardSources: [...(h.disabledCardSources || [])],
-    })),
+    playerUnits: getDeployedHeroes(run).map((h) => {
+      sanitizeHeroSkillsForTower(run, h);
+      return {
+        templateId: h.templateId,
+        level: h.level || 1,
+        jobMastery: { ...(h.jobMastery || {}) },
+        x: h.x,
+        y: h.y,
+        facing: h.facing,
+        jobId: h.jobId,
+        equipmentIds: [...h.equipmentIds],
+        activeSkillId: h.activeSkillId,
+        passiveSkillId: h.passiveSkillId,
+        reactionSkillId: h.reactionSkillId,
+        disabledCardSources: [...(h.disabledCardSources || [])],
+      };
+    }),
     enemyUnits: tmpl.enemyUnits.map((e) => ({
       ...e,
       level: e.level || Math.min(MAX_UNIT_LEVEL, node.floor),
@@ -615,7 +689,7 @@ export function enterNode(run, nodeId) {
   if (node.type === TOWER_NODE_TYPES.EVENT) {
     const rng = createRng(node.seed);
     const ev = pickRandom(TOWER_EVENTS, rng);
-    run.pendingEvent = { ...ev, resolvedText: null };
+    run.pendingEvent = { ...ev, resolved: false, resolution: null };
     run.pendingScreen = 'EVENT';
     return { ok: true, node };
   }
@@ -645,7 +719,9 @@ function generateMixedLootOptions(run, node, count = 3) {
   const unlearnedActives = Object.values(SKILLS).filter((s) => !s.monsterOnly && !run.unlockedSkills.active.includes(s.id));
   const unlearnedPassives = Object.values(PASSIVE_SKILLS).filter((s) => !s.monsterOnly && !run.unlockedSkills.passive.includes(s.id));
   const unlearnedReactions = Object.values(REACTION_SKILLS).filter((s) => !s.monsterOnly && !run.unlockedSkills.reaction.includes(s.id));
-  const lockedJobs = Object.values(JOBS).filter((j) => !run.unlockedJobs.includes(j.id));
+  const lockedJobs = Object.values(JOBS).filter(
+    (j) => !run.unlockedJobs.includes(j.id) && (!j.raceOnly || run.roster.some((h) => h.raceId === j.raceOnly))
+  );
 
   const skillChoices = [];
   if (unlearnedActives.length > 0) skillChoices.push({ slot: 'active', obj: pickRandom(unlearnedActives, rng) });
@@ -1077,30 +1153,62 @@ export function applyCampfireChoice(run, choice, payload = {}) {
   const curNode = run.mapNodes.find((n) => n.id === run.currentNodeId);
   if (curNode) curNode.cleared = true;
 
+  const details = [];
+  let title = '🏕️ 营火行动完成';
+  let summary = '';
+
   if (choice === 'REST') {
+    title = '🛏️ 深度休整结果';
     for (const h of run.roster) {
+      const prevHp = h.hp;
+      const wasInjured = h.injured;
       h.injured = false;
       h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * 0.5));
+      details.push(`💚 ${h.baseName}：HP ${prevHp} → ${h.hp}/${h.maxHp}（+${h.hp - prevHp}）${wasInjured ? '，并治愈「重伤」状态' : ''}`);
     }
+    summary = '全队恢复了 50% 最大生命，并彻底治愈了重伤状态。';
     run.history.push('🏕️ 营火休整：全队恢复 50% MaxHP 并治愈重伤。');
   } else if (choice === 'FORGE') {
+    title = '🔨 营火锻造结果';
     const targetEq = run.inventory.find((i) => i.eqId === payload.eqId && (i.upgradeLevel || 0) < 2) ||
       run.inventory.find((i) => (i.upgradeLevel || 0) < 2);
     if (targetEq) {
-      targetEq.upgradeLevel = (targetEq.upgradeLevel || 0) + 1;
+      const prevLv = targetEq.upgradeLevel || 0;
+      targetEq.upgradeLevel = prevLv + 1;
       for (const h of run.roster) syncHeroMaxHp(run, h);
-      run.history.push(`🔨 营火锻造：${EQUIPMENT[targetEq.eqId]?.name || targetEq.eqId} 强化至 +${targetEq.upgradeLevel}！`);
+      const eqName = EQUIPMENT[targetEq.eqId]?.name || targetEq.eqId;
+      summary = `【${eqName}】强化等级提升至 +${targetEq.upgradeLevel}！`;
+      details.push(`⚔️ 强化装备：${eqName}（+${prevLv} → +${targetEq.upgradeLevel}）`);
+      details.push('📈 锻造收益：所有正属性加成 +35%，武器绑定卡牌在卡池中的份数 +1 张！');
+      run.history.push(`🔨 营火锻造：${eqName} 强化至 +${targetEq.upgradeLevel}！`);
+    } else {
+      summary = '行囊内暂无可继续强化的装备。';
+      details.push('ℹ️ 所有装备均已达到 +2 满级上限。');
     }
   } else if (choice === 'STUDY') {
+    title = '📖 潜修传艺结果';
     for (const h of run.roster) {
       const pRes = grantHeroExpAndMastery(run, h, 60, 1);
-      if (pRes.leveledUpTo) run.history.push(`⬆️ 营火研习：${h.baseName} 升至 Lv.${pRes.leveledUpTo}！`);
-      if (pRes.masteredJobName) run.history.push(`⭐ 营火研习：${h.baseName} 精通【${pRes.masteredJobName}】${pRes.masteredBonusText ? `（永久基础属性：${pRes.masteredBonusText}）` : ''}！`);
+      const jObj = JOBS[h.jobId];
+      const mProg = h.jobMastery?.[h.jobId] || 0;
+      const mNeed = jObj?.masteryNeed || 1;
+      details.push(`📘 ${h.baseName}：+60 EXP（当前 Lv.${h.level}），【${jObj?.shortTitle || h.jobId}】精通度 ${mProg}/${mNeed}`);
+      if (pRes.leveledUpTo) {
+        details.push(`⬆️ ${h.baseName} 升至 Lv.${pRes.leveledUpTo}（全基础属性提升）`);
+        run.history.push(`⬆️ 营火研习：${h.baseName} 升至 Lv.${pRes.leveledUpTo}！`);
+      }
+      if (pRes.masteredJobName) {
+        details.push(`⭐ ${h.baseName} 精通了【${pRes.masteredJobName}】${pRes.masteredBonusText ? `（永久基础属性：${pRes.masteredBonusText}）` : ''}！`);
+        run.history.push(`⭐ 营火研习：${h.baseName} 精通【${pRes.masteredJobName}】${pRes.masteredBonusText ? `（永久基础属性：${pRes.masteredBonusText}）` : ''}！`);
+      }
       if (pRes.newlyUnlockedJobNames.length > 0) {
+        details.push(`🔓 ${h.baseName} 解锁高阶转职：【${pRes.newlyUnlockedJobNames.join('、')}】！`);
         run.history.push(`🔓 营火研习：${h.baseName} 解锁转职【${pRes.newlyUnlockedJobNames.join('、')}】！`);
       }
     }
-    const lockedJobs = Object.values(JOBS).filter((j) => !run.unlockedJobs.includes(j.id));
+    const lockedJobs = Object.values(JOBS).filter(
+    (j) => !run.unlockedJobs.includes(j.id) && (!j.raceOnly || run.roster.some((h) => h.raceId === j.raceOnly))
+  );
     if (lockedJobs.length > 0 && payload.jobId && JOBS[payload.jobId]) {
       const pick = JOBS[payload.jobId];
       if (!run.unlockedJobs.includes(pick.id)) run.unlockedJobs.push(pick.id);
@@ -1108,11 +1216,12 @@ export function applyCampfireChoice(run, choice, payload = {}) {
       if (!run.unlockedSkills.passive.includes(pick.defaultPassive)) run.unlockedSkills.passive.push(pick.defaultPassive);
       if (!run.unlockedSkills.reaction.includes(pick.defaultReaction)) run.unlockedSkills.reaction.push(pick.defaultReaction);
     }
+    summary = '全队获得了 +60 EXP，并将各自当前激活职业的精通进度推进 +1！';
     run.history.push('📖 营火研习：全队获得 +60 EXP 与当前职业 +1 精通！');
   }
 
   run.pendingScreen = 'MAP';
-  return { ok: true };
+  return { ok: true, result: { choice, title, summary, details } };
 }
 
 export function buyShopOffer(run, offerIndex) {
@@ -1130,8 +1239,9 @@ export function buyShopOffer(run, offerIndex) {
   } else if (offer.kind === 'RELIC') {
     if (!run.relics.includes(offer.relicId)) run.relics.push(offer.relicId);
   }
+  const msg = `🪙 已花费 ${offer.price} G 购入【${offer.name}】！`;
   run.history.push(`🪙 购入：${offer.name}`);
-  return { ok: true, offer };
+  return { ok: true, offer, message: msg };
 }
 
 export function forgeShopItem(run, eqId) {
@@ -1144,8 +1254,10 @@ export function forgeShopItem(run, eqId) {
   item.upgradeLevel = (item.upgradeLevel || 0) + 1;
   shop.forgedCount += 1;
   for (const h of run.roster) syncHeroMaxHp(run, h);
-  run.history.push(`🔨 铁匠锻造：${EQUIPMENT[eqId]?.name} -> +${item.upgradeLevel}`);
-  return { ok: true, item };
+  const eqName = EQUIPMENT[eqId]?.name || eqId;
+  const msg = `🔨 花费 ${shop.forgePrice} G 将【${eqName}】强化至 +${item.upgradeLevel}（正属性 +35%，绑定卡 +1）！`;
+  run.history.push(`🔨 铁匠锻造：${eqName} -> +${item.upgradeLevel}`);
+  return { ok: true, item, message: msg };
 }
 
 export function pruneCardAtShop(run, templateId, sourceKey) {
@@ -1171,11 +1283,37 @@ export function leaveShop(run) {
   return { ok: true };
 }
 
+export function getEventOptionAvailability(run, opt) {
+  if (!run || !opt) return { available: false, reason: '无效选项' };
+  switch (opt.id) {
+    case 'buy_boots':
+      return run.gold >= 40 ? { available: true, reason: '' } : { available: false, reason: '金币不足 40 G' };
+    case 'recruit_discount': {
+      if (run.gold < 60) return { available: false, reason: '金币不足 60 G' };
+      const hasBench = PLAYER_ROSTER.some((r) => !run.roster.some((h) => h.templateId === r.id));
+      return hasBench ? { available: true, reason: '' } : { available: false, reason: '全员已在队中' };
+    }
+    case 'unlock_job_heal':
+      return run.gold >= 35 ? { available: true, reason: '' } : { available: false, reason: '金币不足 35 G' };
+    case 'gold_blessing':
+      return run.gold >= 75 ? { available: true, reason: '' } : { available: false, reason: '金币不足 75 G' };
+    default:
+      return { available: true, reason: '' };
+  }
+}
+
 export function resolveEventOption(run, optionIdx) {
   const ev = run.pendingEvent;
   if (!ev || !ev.options[optionIdx]) return { ok: false, error: '无效选项' };
+  if (ev.resolved) return { ok: false, error: '该奇遇已结算' };
   const opt = ev.options[optionIdx];
+  const avail = getEventOptionAvailability(run, opt);
+  if (!avail.available) return { ok: false, error: avail.reason };
+
   const rng = createRng(run.seed + run.floor * 53 + optionIdx);
+  const goldBefore = run.gold;
+  const hpSnap = run.roster.map((h) => ({ id: h.templateId, name: h.baseName, hp: h.hp, maxHp: h.maxHp }));
+  const details = [];
   let msg = '';
 
   switch (opt.id) {
@@ -1186,21 +1324,25 @@ export function resolveEventOption(run, optionIdx) {
       }
       const target = run.inventory.find((i) => (i.upgradeLevel || 0) < 2);
       if (target) {
-        target.upgradeLevel = (target.upgradeLevel || 0) + 1;
+        const prevLv = target.upgradeLevel || 0;
+        target.upgradeLevel = prevLv + 1;
         for (const h of run.roster) syncHeroMaxHp(run, h);
-        msg = `全队献祭 15% 生命，【${EQUIPMENT[target.eqId]?.name}】强化至 +${target.upgradeLevel}！`;
+        const eqObj = EQUIPMENT[target.eqId];
+        msg = `全队献祭 15% 生命，【${eqObj?.name || target.eqId}】强化至 +${target.upgradeLevel}！`;
+        details.push(`🔨 强化装备：${eqObj?.name || target.eqId}（+${prevLv} → +${target.upgradeLevel}，正属性 +35% 且绑定卡 +1）`);
       } else {
         msg = '全队献祭了鲜血，但所有装备已达上限。';
+        details.push('ℹ️ 当前所有装备已达 +2 最高强化等级。');
       }
       break;
     }
     case 'buy_boots': {
-      if (run.gold < 40) return { ok: false, error: '金币不足 40' };
       run.gold -= 40;
       const boots = getDroppableEquipmentPool().filter((e) => e.slot === 'boots');
       const pick = pickRandom(boots, rng);
       if (pick) addEquipmentToRun(run, pick.id);
       msg = `花费 40 金币获得了靴子【${pick?.name}】！`;
+      if (pick) details.push(`🥾 获得装备：${pick.name} — ${pick.description}`);
       break;
     }
     case 'rest_leave':
@@ -1210,16 +1352,17 @@ export function resolveEventOption(run, optionIdx) {
         if (opt.id === 'drink_heal') h.injured = false;
         h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * pct));
       }
-      msg = `全队恢复了 ${Math.round(pct * 100)}% 最大生命！`;
+      msg = `全队恢复了 ${Math.round(pct * 100)}% 最大生命${opt.id === 'drink_heal' ? '（并解除重伤状态）' : ''}！`;
       break;
     }
     case 'recruit_discount': {
-      if (run.gold < 60) return { ok: false, error: '金币不足 60' };
       const bench = PLAYER_ROSTER.filter((r) => !run.roster.some((h) => h.templateId === r.id));
-      if (bench.length === 0) return { ok: false, error: '所有英雄均已在队中' };
       run.gold -= 60;
       const recruited = recruitHeroToRun(run, pickRandom(bench, rng).id);
       msg = `花费 60 金币招募了【${recruited?.baseName}】入队！`;
+      if (recruited) {
+        details.push(`🛡️ 新队员入队：${recruited.baseName}（Lv.${recruited.level} · ${JOBS[recruited.jobId]?.name || recruited.jobId}，HP ${recruited.hp}/${recruited.maxHp}）`);
+      }
       break;
     }
     case 'learn_reaction': {
@@ -1230,6 +1373,9 @@ export function resolveEventOption(run, optionIdx) {
       }
       const learner = pick ? grantSkillToBestHero(run, 'reaction', pick.id) : null;
       msg = `${learner ? learner.baseName : '队伍'}习得受击反应技能【${pick?.name}】！`;
+      if (pick) {
+        details.push(`🛡️ 习得反应技：${learner ? `${learner.baseName} 解锁` : ''}【${pick.name}】 — ${pick.desc}`);
+      }
       break;
     }
     case 'accept_trial': {
@@ -1240,6 +1386,8 @@ export function resolveEventOption(run, optionIdx) {
       const rel = unowned.length ? TOWER_RELICS[pickRandom(unowned, rng)] : null;
       if (rel) run.relics.push(rel.id);
       msg = `立下纯械试炼契约！立刻获得 +50 金币${rel ? `与遗物【${rel.name}】` : ''}！`;
+      if (rel) details.push(`${rel.icon} 获得统帅遗物：【${rel.name}】 — ${rel.desc}`);
+      details.push('📜 下场契约生效：下场战斗强制开启【纯械无卡令】，胜后额外 +50 金币与 1 件遗物。');
       break;
     }
     case 'rub_gold':
@@ -1251,13 +1399,15 @@ export function resolveEventOption(run, optionIdx) {
       break;
     }
     case 'unlock_job_heal': {
-      if (run.gold < 35) return { ok: false, error: '金币不足 35' };
       run.gold -= 35;
-      const locked = Object.values(JOBS).filter((j) => !run.unlockedJobs.includes(j.id));
+      const locked = Object.values(JOBS).filter(
+        (j) => !run.unlockedJobs.includes(j.id) && (!j.raceOnly || run.roster.some((h) => h.raceId === j.raceOnly))
+      );
       const pick = pickRandom(locked, rng);
       if (pick) run.unlockedJobs.push(pick.id);
       for (const h of run.roster) h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * 0.2));
       msg = `${pick ? `解锁新职业【${pick.name}】，` : ''}全队恢复 20% 生命！`;
+      if (pick) details.push(`📖 解锁职业：【${pick.name}】 — ${pick.desc}`);
       break;
     }
     case 'prune_source': {
@@ -1266,7 +1416,8 @@ export function resolveEventOption(run, optionIdx) {
       const target = cards.find((c) => !(h.disabledCardSources || []).includes(c.sourceKey));
       if (h && target) {
         h.disabledCardSources = [...(h.disabledCardSources || []), target.sourceKey];
-        msg = `导师为 ${h.baseName} 剔除了 1 张冗余牌源！`;
+        msg = `导师为 ${h.baseName} 剔除了 1 张冗余牌源【${target.sourceName}】！`;
+        details.push(`✂️ 牌源精简：${h.baseName} 已禁用【${target.sourceName}】，卡组抽核心牌概率提升！`);
       } else {
         run.gold += 30;
         msg = '卡源已足够精炼，导师赠予 +30 金币。';
@@ -1279,6 +1430,9 @@ export function resolveEventOption(run, optionIdx) {
       if (pick && !run.unlockedSkills.active.includes(pick.id)) run.unlockedSkills.active.push(pick.id);
       const learner = pick ? grantSkillToBestHero(run, 'active', pick.id) : null;
       msg = `领悟奥义残卷：${learner ? learner.baseName : '队伍'}解锁主动技【${pick?.name}】！`;
+      if (pick) {
+        details.push(`⚡ 习得主动技：${learner ? `${learner.baseName} 解锁` : ''}【${pick.name}】 — ${pick.description}`);
+      }
       break;
     }
     case 'pry_chest': {
@@ -1288,6 +1442,7 @@ export function resolveEventOption(run, optionIdx) {
         const pick = pickRandom(accs, rng);
         if (pick) addEquipmentToRun(run, pick.id);
         msg = `幸运开启！获得 90 金币与饰品【${pick?.name}】！`;
+        if (pick) details.push(`💍 获得饰品：${pick.name} — ${pick.description}`);
       } else {
         for (const h of run.roster) {
           h.hp = Math.max(1, h.hp - Math.round(h.maxHp * 0.2));
@@ -1297,7 +1452,6 @@ export function resolveEventOption(run, optionIdx) {
       break;
     }
     case 'gold_blessing': {
-      if (run.gold < 75) return { ok: false, error: '金币不足 75' };
       run.gold -= 75;
       run.pendingBlessings.push({ ruleId: 'fast_charge', label: '古龙祭坛·快速蓄能' });
       for (const h of run.roster) {
@@ -1305,18 +1459,46 @@ export function resolveEventOption(run, optionIdx) {
         h.hp = h.maxHp;
       }
       msg = '献祭 75 金币！全队回满生命且下场战斗获得【快速蓄能】！';
+      details.push('🔥 祭坛庇佑：下场战斗开局全员满 SP，首回合直接施放奥义！');
       break;
     }
     default:
       msg = '平静地离开了此处。';
+      details.push('🕊️ 未发生变化，整备状态保持不变。');
+  }
+
+  if (run.gold !== goldBefore) {
+    const diff = run.gold - goldBefore;
+    details.unshift(`💰 金币变化：${goldBefore} → ${run.gold} G（${diff >= 0 ? `+${diff}` : diff} G）`);
+  }
+
+  for (const prev of hpSnap) {
+    const cur = run.roster.find((h) => h.templateId === prev.id);
+    if (!cur) continue;
+    const diff = cur.hp - prev.hp;
+    if (diff !== 0) {
+      details.push(`${diff > 0 ? '💚' : '🩸'} ${cur.baseName}：HP ${prev.hp} → ${cur.hp}/${cur.maxHp}（${diff > 0 ? `+${diff}` : diff}）`);
+    }
   }
 
   const curNode = run.mapNodes.find((n) => n.id === run.currentNodeId);
   if (curNode) curNode.cleared = true;
   run.history.push(`❓ ${ev.title}：${msg}`);
+  ev.resolved = true;
+  ev.resolution = {
+    optionId: opt.id,
+    chosenLabel: opt.label,
+    summary: msg,
+    details,
+  };
+  return { ok: true, message: msg, resolution: ev.resolution };
+}
+
+export function finishEvent(run) {
+  if (!run) return { ok: false };
   run.pendingEvent = null;
   run.pendingScreen = 'MAP';
-  return { ok: true, message: msg };
+  return { ok: true };
 }
 
 export function inscribeLegacyHero(hallList = [], hero, mode = 'standard') {

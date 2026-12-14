@@ -26,7 +26,7 @@ import {
   hasPassThroughEnemies,
   isZocProvider,
 } from '../src/engine/grid.js';
-import { predictUnitAction } from '../src/engine/ai.js';
+import { predictUnitAction, selectDefaultTarget } from '../src/engine/ai.js';
 import {
   discardHandCard,
   getCardPlayability,
@@ -498,7 +498,7 @@ test('15. 5种族 × 4派系自走棋羁绊生效与卡池概率统计', () => {
   assert.ok(Math.abs(sumPct - 100) < 0.5, '卡池剩余概率之和应约等于 100%');
 });
 
-test('16. 自走棋索敌锁定（lockedTargetId）：普攻连续集火同目标，卡牌/主动技打断重索', () => {
+test('16. 自走棋索敌锁定（lockedTargetId）：站桩对决不位移，常规技能/增益卡不转火，仅少数专属脱锁重选', () => {
   const state = createBattleState(STAGES[0]);
   const warrior = state.units.find((u) => u.id === 'p_warrior');
   const e1 = state.units.find((u) => u.team === TEAM_ENEMY);
@@ -515,6 +515,7 @@ test('16. 自走棋索敌锁定（lockedTargetId）：普攻连续集火同目�
   warrior.maxSp = 5;
   e1.x = 4;
   e1.y = 2;
+  e1.facing = FACING.E; // 即使背面被另外空位包围，锁敌后原地能打就绝不多余绕后位移
   e1.hp = 260;
   e1.maxHp = 260;
   e1.shield = 0;
@@ -525,44 +526,53 @@ test('16. 自走棋索敌锁定（lockedTargetId）：普攻连续集火同目�
   e2.maxHp = 260;
   e2.shield = 0;
 
-  // 第 1 次普攻命中 e1，建立锁定
+  // 第 1 次普攻命中 e1，建立锁定且原地站桩不位移
   warrior.ct = 999;
   advanceCT(state);
+  const firstPlan = predictUnitAction(state, warrior.id);
+  assert.equal(firstPlan.moved, false, '原地即可攻击到锁定目标时不应多余位移');
   stepOneTurn(state);
   assert.equal(warrior.lockedTargetId, e1.id, '普攻后应锁定 e1');
 
-  // 将残血 5 HP 的 e2 贴近战士身旁，但战士下次普攻仍须集火 e1
+  // 将残血 5 HP 的 e2 贴近战士身旁，战士无论普攻还是施放常规主动技(圣光剑)均应持续集火 e1 且不位移
   e2.x = 3;
   e2.y = 3;
   e2.hp = 5;
-  e1.x = 5;
-  e1.y = 2;
   e1.hp = 200;
   warrior.sp = 0;
   const lockedPlan = predictUnitAction(state, warrior.id);
+  assert.equal(lockedPlan.moved, false, '锁敌状态下原地能攻击目标时绝不走位');
   assert.ok(
     lockedPlan.targets.some((t) => t.unitId === e1.id),
     '锁定态下应持续攻击 e1，而不是转火旁边 5 血的 e2'
   );
 
-  // 对战士打出卡牌应立刻清除锁定，允许转火斩杀残血 e2
+  // 对战士打出常规加速卡 chrono_boost 不应清除锁定
   warrior.equipmentIds.push('pocket_watch');
-  state.playerDeck.hand = [{ instanceId: 'c_lock_brk', cardId: 'chrono_boost' }];
-  state.playerEnergy.current = 3;
+  state.playerDeck.hand = [
+    { instanceId: 'c_boost', cardId: 'chrono_boost' },
+    { instanceId: 'c_order', cardId: 'tactical_order' },
+  ];
+  state.playerEnergy.current = 4;
   state.cardsPlayedThisWindow = 0;
   assert.equal(playHandCard(state, 0, warrior.id).ok, true);
-  assert.equal(warrior.lockedTargetId, null, '打出卡牌应打断原锁定目标');
+  assert.equal(warrior.lockedTargetId, e1.id, '常规增益卡牌 chrono_boost 不应打断现有锁定');
 
-  const unlockedPlan = predictUnitAction(state, warrior.id);
-  assert.equal(unlockedPlan.targets[0]?.unitId, e2.id, '打断锁定后应优先击杀 5 血的 e2');
-
-  // 使用主动技能也会清空锁定
-  warrior.lockedTargetId = e1.id;
+  // 施放常规主动技能 holy_blade 同样不清除锁定，直到分出胜负或使用脱锁技能
   warrior.sp = warrior.maxSp;
   warrior.ct = 999;
   advanceCT(state);
   stepOneTurn(state);
-  assert.equal(warrior.lockedTargetId, null, '主动技能施放后应清空锁敌');
+  assert.equal(warrior.lockedTargetId, e1.id, '常规主动技能施放后仍应专注同一锁定目标');
+
+  // 使用显式带 resetsTarget 的「战术号令」才重置锁敌并转火旁边残血 e2
+  state.cardsPlayedThisWindow = 0;
+  assert.equal(playHandCard(state, 0, warrior.id).ok, true);
+  assert.equal(warrior.lockedTargetId, null, '战术号令应重置索敌锁定');
+
+  warrior.sp = 0;
+  const unlockedPlan = predictUnitAction(state, warrior.id);
+  assert.equal(unlockedPlan.targets[0]?.unitId, e2.id, '重置锁定后就近接敌应优先斩杀同距残血 e2');
 });
 
 test('17. 一键自动配装（autoEquipForUnit）：全职业合法性、槽位唯一性与主武器保障', () => {
@@ -735,9 +745,9 @@ test('20. 法典牌源（血脉/职阶/器物/共鸣）多来源牌库与新卡�
   assert.equal(planAmbush.targets[0]?.hitDir, HIT_DIRECTION.BACK, '暗影奇袭即使正面射击也应强制视作背击');
 });
 
-test('21. 四槽靴子装备、14职业自动配装、不屈怒火免死与单角色羁绊明细', () => {
-  // 1. 14个玩家职业均可合法四槽自动配装（主手 + 靴子必备）
-  assert.equal(Object.keys(JOBS).length, 14, '应共有 14 个玩家可转职职业');
+test('21. 四槽靴子装备、22职业自动配装、不屈怒火免死与单角色羁绊明细', () => {
+  // 1. 22个玩家职业均可合法四槽自动配装（主手 + 靴子必备）
+  assert.equal(Object.keys(JOBS).length, 22, '应共有 22 个玩家可转职职业');
   for (const jobId of Object.keys(JOBS)) {
     const eqs = autoEquipForUnit(jobId);
     assert.ok(eqs.length >= 3, `${jobId} 至少配出 3~4 槽装备`);
@@ -908,4 +918,91 @@ test('24. 指向型统帅技能：铁血号令（+35 CT 清锁敌）& 燃血铸�
   assert.equal(playHandCard(st2, 0, warrior.id).ok, true, '第 1 张牌可打出');
   assert.equal(getCardPlayability(st2, st2.playerDeck.hand[0]).playable, true, '燃血铸能后同窗口第 2 张牌仍可打出');
   assert.equal(playHandCard(st2, 0, mage.id).ok, true, '第 2 张牌连打成功');
+});
+
+test('25. 职业差异化索敌策略与布阵期默认目标判定（最近 / 最远 / 残血 / 强敌）', () => {
+  const st = createBattleState(STAGES[0]);
+  const paladin = st.units.find((u) => u.id === 'p_warrior');
+  const sniper = st.units.find((u) => u.id === 'p_archer');
+  const ninja = st.units.find((u) => u.id === 'p_assassin');
+  const enemies = st.units.filter((u) => u.team === TEAM_ENEMY && u.alive);
+  assert.ok(paladin && sniper && ninja && enemies.length >= 3);
+
+  // 清除其余敌我干扰，构造 3 名可观察敌军：近高血坦克、中残血、远高攻法师
+  for (const u of st.units) {
+    if (![paladin.id, sniper.id, ninja.id, enemies[0].id, enemies[1].id, enemies[2].id].includes(u.id)) {
+      u.alive = false;
+    }
+  }
+  const [eNear, eLow, eFarMage] = enemies;
+
+  paladin.x = 2; paladin.y = 2; paladin.mov = 3; paladin.rng = 1;
+  sniper.x = 1; sniper.y = 2; sniper.mov = 3; sniper.rng = 6;
+  ninja.x = 2; ninja.y = 1; ninja.mov = 4; ninja.rng = 1;
+
+  eNear.x = 4; eNear.y = 2; eNear.hp = 220; eNear.atk = 22; eNear.mag = 5;
+  eLow.x = 4; eLow.y = 0; eLow.hp = 35; eLow.atk = 20; eLow.mag = 5;
+  eFarMage.x = 7; eFarMage.y = 2; eFarMage.hp = 140; eFarMage.atk = 10; eFarMage.mag = 55;
+
+  const pTarget = selectDefaultTarget(st, paladin);
+  const sTarget = selectDefaultTarget(st, sniper);
+  const nTarget = selectDefaultTarget(st, ninja);
+
+  assert.equal(pTarget.strategy.id, 'nearest');
+  assert.equal(pTarget.target.id, eNear.id, '圣骑(就近接敌)应默认锁定最近敌军');
+
+  assert.equal(sTarget.strategy.id, 'farthest');
+  assert.equal(sTarget.target.id, eFarMage.id, '狙击手(远距狙杀)应默认锁定射程内最远敌军');
+
+  assert.equal(nTarget.strategy.id, 'lowest_hp');
+  assert.equal(nTarget.target.id, eLow.id, '忍者(残血收割)应默认锁定接敌范围内最低血敌军');
+
+  // 验证龙骑(highest_threat)锁定移动+攻击范围内主攻最高单位
+  paladin.jobId = 'dragoon';
+  paladin.x = 5; paladin.y = 0; paladin.mov = 4; paladin.rng = 2;
+  const dTarget = selectDefaultTarget(st, paladin);
+  assert.equal(dTarget.strategy.id, 'highest_threat');
+  assert.equal(dTarget.target.id, eFarMage.id, '龙骑士(强敌锁定)应锁定范围内 ATK/MAG 最高的高威胁单位');
+});
+
+test('26. 种族专属 T3 职业技能与 7 种全新怪物特性完整实装（第 5 关异兽战）', () => {
+  const bestiaryStage = STAGES.find((s) => s.id === 'stage_5_abyssal_bestiary');
+  assert.ok(bestiaryStage, '第 5 关深渊异兽殿堂应存在');
+  const st = createBattleState(bestiaryStage);
+
+  const royal = st.units.find((u) => u.jobId === 'royal_commander');
+  const dragonSov = st.units.find((u) => u.jobId === 'dragon_sovereign');
+  const starArcher = st.units.find((u) => u.jobId === 'starlight_archer');
+  const sentinel = st.units.find((u) => u.jobId === 'clockwork_sentinel');
+  const wraith = st.units.find((u) => u.jobId === 'shadow_wraith');
+  const cultist = st.units.find((u) => u.jobId === 'thorn_cultist');
+  assert.ok(royal && dragonSov && starArcher && sentinel && wraith && cultist);
+
+  // 1. 验证幽影恶灵具备穿人特性且石像鬼/发条巨像提供 ZOC
+  assert.equal(hasPassThroughEnemies(wraith), true, '噬影恶灵应具备穿人无视 ZOC 特性');
+  assert.equal(isZocProvider(sentinel), true, '发条构装巨像应展开 ZOC');
+  assert.equal(isZocProvider(royal), true, '圣冠剑圣应展开 ZOC');
+
+  // 2. 验证荆棘邪教徒每回合结束通过「邪能仪式」成长 MAG +3 / SPD +1
+  const magBefore = cultist.mag;
+  const spdBefore = cultist.spd;
+  cultist.ct = 999;
+  advanceCT(st);
+  stepOneTurn(st);
+  assert.equal(cultist.mag, magBefore + 3, '荆棘邪教徒回合末应永久 MAG +3');
+  assert.equal(cultist.spd, spdBefore + 1, '荆棘邪教徒回合末应永久 SPD +1');
+
+  // 3. 验证人类专属圣冠剑圣施放「王权圣裁」为周围 3 格友军拉条 +15 CT
+  royal.sp = royal.maxSp;
+  const nearAlly = st.units.find((u) => u.team === TEAM_PLAYER && u.id !== royal.id && Math.abs(u.x - royal.x) + Math.abs(u.y - royal.y) <= 3);
+  assert.ok(nearAlly);
+  sentinel.x = royal.x + 1;
+  sentinel.y = royal.y;
+  royal.lockedTargetId = sentinel.id;
+  const allyCtBefore = nearAlly.ct;
+  royal.ct = 999;
+  advanceCT(st);
+  const royalRes = stepOneTurn(st);
+  assert.ok(royalRes.events.some((e) => e.type === 'CT_BOOST' && e.unitId === nearAlly.id && e.amount === 15), '王权圣裁应令周围友军推进 +15 CT');
+  assert.ok(nearAlly.ct >= allyCtBefore + 15);
 });

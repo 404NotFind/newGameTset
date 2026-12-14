@@ -18,10 +18,12 @@ import {
   applyCampfireChoice,
   autoEquipTowerTeam,
   buildTowerBattleState,
+  changeTowerHeroJob,
   claimLootOption,
   createTowerRun,
   enterNode,
   equipTowerItemForHero,
+  finishEvent,
   forgeShopItem,
   generateTowerMap,
   getHeroJobUnlockStatus,
@@ -35,6 +37,7 @@ import {
   quickEquipDroppedItem,
   resolveEventOption,
   resolveTowerBattleVictory,
+  sanitizeHeroSkillsForTower,
 } from '../src/engine/towerEngine.js';
 
 test('1. 12层爬塔DAG地图连通性与固定节点检查', () => {
@@ -130,7 +133,7 @@ test('3. 标准模式战后40%缺血回复与重伤机制 + 营火休整治愈',
   const h0 = run.roster.find((h) => h.templateId === 'p_warrior');
   const h1 = run.roster.find((h) => h.templateId === 'p_mage');
   assert.ok(h0 && h1, '标准模式下阵亡角色不应从队列删除');
-  assert.equal(h0.hp, p0.hp + Math.round(50 * 0.4) + 6, '标准模式应回复 40% 已损失生命（并含精通圣骑永久 HP+6）');
+  assert.equal(h0.hp, p0.hp + Math.round(50 * 0.4) + 3, '标准模式应回复 40% 已损失生命（并含精通圣骑永久 HP+3）');
   assert.equal(h1.injured, true);
   assert.equal(h1.hp, Math.max(1, Math.round(h1.maxHp * 0.3)), '重伤存活应为 30% HP');
 
@@ -162,7 +165,7 @@ test('4. 铁人硬核模式 0% 自动回血与永久死亡装备保留', () => {
   assert.equal(res.deadHeroes.length, 1);
   assert.equal(res.deadHeroes[0].templateId, 'p_mage');
   assert.equal(run.roster.length, 1, '铁人模式阵亡英雄永久离队');
-  assert.equal(run.roster[0].hp, p0.maxHp - 40 + 6, '铁人模式存活英雄 0% 自动回血（仅含精通圣骑永久 HP+6 增量）');
+  assert.equal(run.roster[0].hp, p0.maxHp - 40 + 3, '铁人模式存活英雄 0% 自动回血（仅含精通圣骑永久 HP+3 增量）');
   for (const eqId of mageGear) {
     assert.ok(
       run.inventory.some((item) => item.eqId === eqId),
@@ -311,6 +314,18 @@ test('8. 奇遇事件与传承殿堂（inscribeLegacyHero 下次远征继承职�
   assert.equal(run.gold, goldBefore + 50);
   assert.ok(run.pendingBlessings.some((b) => b.ruleId === 'no_cards'));
   assert.equal(run.relics.length, relicsBefore + 1);
+  assert.equal(run.pendingScreen, 'EVENT', '奇遇结算后应停留事件界面展示结果');
+  assert.equal(run.pendingEvent.resolved, true);
+  assert.ok(eRes.resolution?.details?.length >= 2, '奇遇结果应包含明确变化明细');
+  finishEvent(run);
+  assert.equal(run.pendingScreen, 'MAP', '点击继续攀登后返回大地图');
+  assert.equal(run.pendingEvent, null);
+
+  // 营火行动结果对象校验
+  run.pendingScreen = 'CAMPFIRE';
+  const campRes = applyCampfireChoice(run, 'STUDY');
+  assert.equal(campRes.ok, true);
+  assert.ok(campRes.result?.details?.length >= 1, '营火行动应返回可读结算明细');
 
   // 商店离开流程
   run.pendingScreen = 'SHOP';
@@ -456,24 +471,24 @@ test('12. 职业精通永久基础属性成长：按 T1 -> T2 -> T3 逐步加多
   const partialBonus = computeJobMasteryBonus({ paladin: 0, berserker: 1, dragoon: 1 });
   assert.deepEqual(partialBonus, { hp: 0, atk: 0, mag: 0, def: 0, res: 0, spd: 0 });
 
-  // 精通 T1 圣骑士 (+6 HP, +1 DEF)，切到斗士后仍永久生效
+  // 精通 T1 圣骑士 (+3 HP)，切到斗士后仍永久生效
   const run = createTowerRun({ starterHeroIds: ['p_warrior'], seed: 1212 });
   const hero = run.roster[0];
   const baseFighter = computeUnitStats('fighter', [], {}, { level: 1 });
   const pRes = grantHeroExpAndMastery(run, hero, 0, 1);
   assert.equal(pRes.masteredJobName, '圣骑士');
-  assert.equal(pRes.masteredBonusText, 'HP+6、DEF+1');
+  assert.equal(pRes.masteredBonusText, 'HP+3');
 
   hero.jobId = 'fighter';
   const afterPaladin = computeUnitStats('fighter', [], {}, { level: 1, jobMastery: hero.jobMastery });
-  assert.equal(afterPaladin.base.hp, baseFighter.base.hp + 6);
-  assert.equal(afterPaladin.base.def, baseFighter.base.def + 1);
+  assert.equal(afterPaladin.base.hp, baseFighter.base.hp + 3);
+  assert.equal(afterPaladin.base.def, baseFighter.base.def);
 
-  // 叠加 T2 狂战士 (+8 HP, +2 ATK) 与 T3 龙骑士 (+10 HP, +3 ATK, +1 DEF, +1 SPD)
+  // 叠加 T2 狂战士 (+4 HP, +1 ATK) 与 T3 龙骑士 (+5 HP, +2 ATK, +1 SPD)
   hero.jobMastery.berserker = JOBS.berserker.masteryNeed;
   hero.jobMastery.dragoon = JOBS.dragoon.masteryNeed;
   const sumBonus = computeJobMasteryBonus(hero.jobMastery);
-  assert.deepEqual(sumBonus, { hp: 24, atk: 5, mag: 0, def: 2, res: 0, spd: 1 });
+  assert.deepEqual(sumBonus, { hp: 12, atk: 3, mag: 0, def: 0, res: 0, spd: 1 });
 
   // 验证高阶职业奖励确实比低阶更广且略高
   assert.ok(Object.keys(JOBS.dragoon.masteryBonus).length > Object.keys(JOBS.paladin.masteryBonus).length);
@@ -495,4 +510,80 @@ test('12. 职业精通永久基础属性成长：按 T1 -> T2 -> T3 逐步加多
   assert.equal(bHero.atk, expected.total.atk);
   assert.equal(bHero.def, expected.total.def);
   assert.equal(bHero.spd, expected.total.spd);
+});
+
+test('13. 未精通职业切换后严格禁用未精通职业技能，仅已精通职业才可跨职保留', () => {
+  const run = createTowerRun({ starterHeroIds: ['p_warrior'], seed: 1313 });
+  const hero = run.roster[0]; // 圣骑士 (0/1 未精通)
+  assert.equal(hero.jobId, 'paladin');
+  assert.equal(getHeroJobUnlockStatus(run, hero, 'paladin').mastered, false);
+
+  // 未精通圣骑时直接转职斗士：不可再使用圣骑技能（holy_blade / front_guard / counter_strike）
+  const sw1 = changeTowerHeroJob(run, hero.templateId, 'fighter');
+  assert.equal(sw1.ok, true);
+  assert.equal(hero.jobId, 'fighter');
+  assert.equal(hero.activeSkillId, JOBS.fighter.defaultSkill);
+  const unmasteredPool = getHeroUnlockedSkillsForTower(run, hero);
+  assert.equal(unmasteredPool.active.includes(JOBS.paladin.defaultSkill), false, '未精通圣骑切斗士后主动技池不应含圣光剑');
+  assert.equal(unmasteredPool.passive.includes(JOBS.paladin.defaultPassive), false, '未精通圣骑切斗士后被动技池不应含正面格挡');
+  assert.equal(unmasteredPool.reaction.includes(JOBS.paladin.defaultReaction), false, '未精通圣骑切斗士后反应技池不应含近战反击');
+
+  // 即使强制篡改写入未精通技能，sanitize 与构建战斗时也必须自动重置回当前职业默认技
+  hero.activeSkillId = JOBS.paladin.defaultSkill;
+  hero.passiveSkillId = JOBS.paladin.defaultPassive;
+  sanitizeHeroSkillsForTower(run, hero);
+  assert.equal(hero.activeSkillId, JOBS.fighter.defaultSkill);
+  assert.equal(hero.passiveSkillId, JOBS.fighter.defaultPassive);
+
+  hero.activeSkillId = JOBS.paladin.defaultSkill;
+  const f1 = getReachableNodes(run)[0];
+  enterNode(run, f1.id);
+  const bState = buildTowerBattleState(run, f1);
+  const bUnit = bState.units.find((u) => u.templateId === hero.templateId && u.team === 'player');
+  assert.equal(bUnit.activeSkillId, JOBS.fighter.defaultSkill, '进入战斗也不得携带未精通职业的技能');
+
+  // 回到圣骑并精通 1/1 后再切回斗士：此时才可合法选用圣骑技能
+  changeTowerHeroJob(run, hero.templateId, 'paladin');
+  grantHeroExpAndMastery(run, hero, 0, 1);
+  assert.equal(getHeroJobUnlockStatus(run, hero, 'paladin').mastered, true);
+  changeTowerHeroJob(run, hero.templateId, 'fighter');
+  const masteredPool = getHeroUnlockedSkillsForTower(run, hero);
+  assert.equal(masteredPool.active.includes(JOBS.paladin.defaultSkill), true, '精通圣骑后切斗士应保留圣光剑可选');
+  hero.activeSkillId = JOBS.paladin.defaultSkill;
+  sanitizeHeroSkillsForTower(run, hero);
+  assert.equal(hero.activeSkillId, JOBS.paladin.defaultSkill);
+});
+
+test('14. 五大种族专属 T3 职业权限限制：同族达标可转，异族即使前置/解锁池存在也严格禁止', () => {
+  const run = createTowerRun({ starterHeroIds: ['p_warrior', 'p_archer'], seed: 1414 });
+  const humanHero = run.roster.find((h) => h.templateId === 'p_warrior'); // 人类
+  const elfHero = run.roster.find((h) => h.templateId === 'p_archer'); // 精灵
+
+  // 给两位英雄都塞满全部 T1/T2 精通，并人为把全部种族专属写入 run.unlockedJobs
+  for (const jid of Object.keys(JOBS)) {
+    humanHero.jobMastery[jid] = JOBS[jid].masteryNeed;
+    elfHero.jobMastery[jid] = JOBS[jid].masteryNeed;
+    if (!run.unlockedJobs.includes(jid)) run.unlockedJobs.push(jid);
+  }
+
+  // 人类可解锁转职「圣冠剑圣」，但不能转职精灵专属「星辉魔弓」与龙裔专属「古龙圣武」
+  assert.equal(getHeroJobUnlockStatus(run, humanHero, 'royal_commander').unlocked, true);
+  assert.equal(getHeroJobUnlockStatus(run, humanHero, 'starlight_archer').unlocked, false);
+  assert.equal(getHeroJobUnlockStatus(run, humanHero, 'starlight_archer').raceLocked, true);
+  assert.equal(getHeroJobUnlockStatus(run, humanHero, 'dragon_sovereign').unlocked, false);
+
+  const okHuman = changeTowerHeroJob(run, humanHero.templateId, 'royal_commander');
+  assert.equal(okHuman.ok, true);
+  assert.equal(humanHero.jobId, 'royal_commander');
+
+  const badHuman = changeTowerHeroJob(run, humanHero.templateId, 'starlight_archer');
+  assert.equal(badHuman.ok, false);
+  assert.equal(humanHero.jobId, 'royal_commander');
+
+  // 精灵可解锁转职「星辉魔弓」，但不能转职人类专属「圣冠剑圣」
+  assert.equal(getHeroJobUnlockStatus(run, elfHero, 'starlight_archer').unlocked, true);
+  assert.equal(getHeroJobUnlockStatus(run, elfHero, 'royal_commander').unlocked, false);
+  const okElf = changeTowerHeroJob(run, elfHero.templateId, 'starlight_archer');
+  assert.equal(okElf.ok, true);
+  assert.equal(elfHero.jobId, 'starlight_archer');
 });

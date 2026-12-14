@@ -9,6 +9,7 @@ import {
   EQUIPMENT,
   EXP_PER_LEVEL,
   formatStatBonusText,
+  getJobTargetingStrategy,
   getStarterWeaponForJob,
   getUnitProvidedCards,
   isEquipmentAllowedForJob,
@@ -22,12 +23,14 @@ import { PASSIVE_SKILLS, REACTION_SKILLS, SKILLS } from '../data/skills.js';
 import {
   autoEquipTowerHero,
   autoEquipTowerTeam,
+  changeTowerHeroJob,
   equipTowerItemForHero,
   getDeployedHeroes,
   getHeroJobUnlockStatus,
   getHeroUnlockedSkillsForTower,
   getInventorySummaryForSlot,
   getUpgradeMapForRun,
+  sanitizeHeroSkillsForTower,
   syncHeroMaxHp,
 } from '../engine/towerEngine.js';
 import { getCharacterPortraitSvg } from './portraits.js';
@@ -215,9 +218,17 @@ export class PrepModalController {
     if (cfg.jobId === newJobId) return;
     const run = this.activeTowerRun();
     if (run) {
-      const unlockSt = getHeroJobUnlockStatus(run, cfg, newJobId);
-      if (!unlockSt.unlocked) return;
+      const res = changeTowerHeroJob(run, cfg.templateId, newJobId);
+      if (!res.ok) return;
+      this.hoverPreview = null;
+      this.onChange();
+      this.render();
+      return;
     }
+
+    const jobObj = JOBS[newJobId];
+    const cfgRaceId = cfg.raceId || PLAYER_ROSTER.find((r) => r.id === cfg.templateId)?.raceId;
+    if (jobObj?.raceOnly && cfgRaceId !== jobObj.raceOnly) return;
 
     const job = JOBS[newJobId];
     cfg.jobId = newJobId;
@@ -229,24 +240,10 @@ export class PrepModalController {
       isEquipmentAllowedForJob(eid, newJobId)
     );
     const hasWeapon = compatibleEqs.some((eid) => EQUIPMENT[eid]?.slot === 'weapon');
-    if (!hasWeapon) {
-      if (run) {
-        const invCand = (run.inventory || []).find(
-          (i) => EQUIPMENT[i.eqId]?.slot === 'weapon' && isEquipmentAllowedForJob(i.eqId, newJobId)
-        );
-        if (invCand) {
-          compatibleEqs.push(invCand.eqId);
-        } else {
-          const starterId = getStarterWeaponForJob(newJobId);
-          run.inventory.push({ uid: `inv_${++run.invSeq}`, eqId: starterId, upgradeLevel: 0 });
-          compatibleEqs.push(starterId);
-        }
-      } else if (job.defaultWeapon) {
-        compatibleEqs.push(job.defaultWeapon);
-      }
+    if (!hasWeapon && job.defaultWeapon) {
+      compatibleEqs.push(job.defaultWeapon);
     }
     cfg.equipmentIds = compatibleEqs;
-    if (run) syncHeroMaxHp(run, cfg);
     this.hoverPreview = null;
     this.onChange();
     this.render();
@@ -379,6 +376,7 @@ export class PrepModalController {
     const isTower = Boolean(run);
     const cfg = this.currentUnitCfg();
     if (!cfg) return;
+    if (isTower) sanitizeHeroSkillsForTower(run, cfg);
 
     const roster = PLAYER_ROSTER.find((r) => r.id === cfg.templateId);
     const raceId = cfg.raceId || roster.raceId;
@@ -459,47 +457,77 @@ export class PrepModalController {
       })
       .join('');
 
-    const jobCardsHtml = Object.values(JOBS)
-      .map((j) => {
-        const aff = isRaceAffinityJob(raceId, j.id);
-        const st = j.baseStats;
-        const jStatus = isTower ? getHeroJobUnlockStatus(run, cfg, j.id) : { unlocked: true, mastered: false, progress: 0, need: j.masteryNeed || 1, missingText: '', tier: j.tier || 1 };
-        const prereqDesc =
-          (j.prereqs || []).length > 0
-            ? `\n转职条件：${j.prereqs.map((p) => `${JOBS[p.jobId]?.shortTitle}精通(${(cfg.jobMastery?.[p.jobId] || 0)}/${p.need})`).join(' + ')}`
-            : '\n基础职业：初始即可转职';
-        const masteryRewardText = formatStatBonusText(j.masteryBonus || {});
-        const masteryLine = isTower
-          ? `\n职业精通：${jStatus.progress}/${jStatus.need}${jStatus.mastered ? '（★已精通，已习得全部技能）' : `（出战 ${jStatus.need} 场即可精通）`}${masteryRewardText ? `\n精通永久奖励：${masteryRewardText}` : ''}`
-          : '';
-        const jobTip = `${j.desc}${prereqDesc}${masteryLine}\n基础修正面板：HP ${st.hp} | ATK ${st.atk} | MAG ${st.mag} | SPD ${st.spd} | RNG ${st.rng}\n默认奥义：${SKILLS[j.defaultSkill]?.name || ''}${aff ? '\n★ 种族亲和：主属性 +5%、SPD +1' : ''}`;
-        const masteryBadge = isTower
-          ? !jStatus.unlocked
-            ? '<span class="prep-job-mastery lock">🔒</span>'
-            : jStatus.mastered
-            ? '<span class="prep-job-mastery done">★精通</span>'
-            : `<span class="prep-job-mastery">${jStatus.progress}/${jStatus.need}</span>`
-          : '';
-        return `
-          <button class="prep-job-btn ${cfg.jobId === j.id ? 'active' : ''} ${!jStatus.unlocked ? 'locked' : ''}" data-pick-job="${j.id}" data-job-unlocked="${jStatus.unlocked}" ${tipAttrs(`${j.name}（T${j.tier || 1} · ${j.shortTitle}）`, jobTip)}>
-            <span class="prep-job-tier">T${j.tier || 1}</span>
-            ${aff ? '<span class="prep-job-affinity">★</span>' : ''}
-            <div class="prep-job-icon">${getCharacterPortraitSvg(j.id, 'player', 'standee-svg', raceId)}</div>
-            <div class="prep-job-name">${j.shortTitle}</div>
-            ${masteryBadge}
-          </button>
-        `;
-      })
+    const renderJobCard = (j) => {
+      const aff = isRaceAffinityJob(raceId, j.id);
+      const st = j.baseStats;
+      const raceLockedNonTower = !isTower && Boolean(j.raceOnly && raceId !== j.raceOnly);
+      const jStatus = isTower
+        ? getHeroJobUnlockStatus(run, cfg, j.id)
+        : {
+            unlocked: !raceLockedNonTower,
+            raceLocked: raceLockedNonTower,
+            mastered: false,
+            progress: 0,
+            need: j.masteryNeed || 1,
+            missingText: raceLockedNonTower ? `仅限【${RACES[j.raceOnly]?.name || j.raceOnly}】专属职业` : '',
+            tier: j.tier || 1,
+          };
+      const prereqDesc =
+        (j.prereqs || []).length > 0
+          ? `\n转职条件：${j.prereqs.map((p) => `${JOBS[p.jobId]?.shortTitle}精通(${(cfg.jobMastery?.[p.jobId] || 0)}/${p.need})`).join(' + ')}`
+          : '\n基础职业：初始即可转职';
+      const raceReqDesc = j.raceOnly ? `\n种族限制：仅限【${RACES[j.raceOnly]?.name || j.raceOnly}】转职` : '';
+      const masteryRewardText = formatStatBonusText(j.masteryBonus || {});
+      const masteryLine = isTower
+        ? `\n职业精通：${jStatus.progress}/${jStatus.need}${jStatus.mastered ? '（★已精通，已习得全部技能）' : `（出战 ${jStatus.need} 场即可精通）`}${masteryRewardText ? `\n精通永久奖励：${masteryRewardText}` : ''}`
+        : '';
+      const strat = getJobTargetingStrategy(j.id);
+      const jobTip = `${j.desc}${raceReqDesc}${prereqDesc}${masteryLine}\n索敌策略：${strat.icon} ${strat.name}（${strat.desc}）\n基础修正面板：HP ${st.hp} | ATK ${st.atk} | MAG ${st.mag} | SPD ${st.spd} | RNG ${st.rng}\n默认奥义：${SKILLS[j.defaultSkill]?.name || ''}${aff ? '\n★ 种族亲和：主属性 +5%、SPD +1' : ''}`;
+      const raceTag = j.raceOnly ? `<span class="prep-job-race-tag">${RACES[j.raceOnly]?.icon || '★'}专</span>` : '';
+      const masteryBadge = isTower
+        ? !jStatus.unlocked
+          ? `<span class="prep-job-mastery lock">${jStatus.raceLocked ? '异族' : '🔒'}</span>`
+          : jStatus.mastered
+          ? '<span class="prep-job-mastery done">★精通</span>'
+          : `<span class="prep-job-mastery">${jStatus.progress}/${jStatus.need}</span>`
+        : !jStatus.unlocked
+        ? '<span class="prep-job-mastery lock">异族</span>'
+        : '';
+      return `
+        <button class="prep-job-btn ${cfg.jobId === j.id ? 'active' : ''} ${!jStatus.unlocked ? 'locked' : ''}" data-pick-job="${j.id}" data-job-unlocked="${jStatus.unlocked}" ${tipAttrs(`${j.name}（T${j.tier || 1} · ${j.shortTitle}）`, jobTip)}>
+          <span class="prep-job-tier">T${j.tier || 1}</span>
+          ${raceTag || (aff ? '<span class="prep-job-affinity">★</span>' : '')}
+          <div class="prep-job-icon">${getCharacterPortraitSvg(j.id, 'player', 'standee-svg', raceId)}</div>
+          <div class="prep-job-name">${j.shortTitle}</div>
+          ${masteryBadge}
+        </button>
+      `;
+    };
+    const allJobs = Object.values(JOBS);
+    const tierGroups = [
+      { label: '一级基础职业 (T1)', list: allJobs.filter((j) => (j.tier || 1) === 1) },
+      { label: '二级进阶职业 (T2)', list: allJobs.filter((j) => j.tier === 2) },
+      { label: '三级巅峰 & 种族专属 (T3)', list: allJobs.filter((j) => j.tier === 3) },
+    ];
+    const jobCardsHtml = tierGroups
+      .map(
+        (grp) => `
+        <div class="prep-job-tier-group">
+          <div class="prep-job-tier-head">${grp.label}</div>
+          <div class="prep-job-grid">${grp.list.map(renderJobCard).join('')}</div>
+        </div>
+      `
+      )
       .join('');
 
     const towerUnlocked = isTower ? getHeroUnlockedSkillsForTower(run, cfg) : null;
-    // 技能严格绑定当前激活职业（爆塔模式额外包含本人已精通职业与习得技能）
+    // 技能严格绑定当前激活职业（爬塔模式额外包含本人已精通职业与习得秘籍；未精通职业切换后禁止使用）
     const boundSkills = isTower
       ? towerUnlocked
       : {
-          active: [curJob.defaultSkill, cfg.activeSkillId],
-          passive: [curJob.defaultPassive, cfg.passiveSkillId],
-          reaction: [curJob.defaultReaction, cfg.reactionSkillId],
+          active: [curJob.defaultSkill],
+          passive: [curJob.defaultPassive],
+          reaction: [curJob.defaultReaction],
         };
     const activeSkillList = Object.values(SKILLS).filter(
       (sk) => !sk.monsterOnly && boundSkills.active.includes(sk.id)
@@ -512,15 +540,24 @@ export class PrepModalController {
     );
 
     const activeOpts = activeSkillList
-      .map((sk) => `<option value="${sk.id}" title="${sk.description}" ${cfg.activeSkillId === sk.id ? 'selected' : ''}>${sk.jobId === cfg.jobId ? '★ ' : ''}${sk.name}（${JOBS[sk.jobId]?.shortTitle || ''}）</option>`)
+      .map((sk) => {
+        const tag = sk.jobId === cfg.jobId ? '★ ' : isTower ? '⭐精通·' : '';
+        return `<option value="${sk.id}" title="${sk.description}" ${cfg.activeSkillId === sk.id ? 'selected' : ''}>${tag}${sk.name}（${JOBS[sk.jobId]?.shortTitle || ''}）</option>`;
+      })
       .join('');
 
     const passiveOpts = passiveSkillList
-      .map((pk) => `<option value="${pk.id}" title="${pk.desc}" ${cfg.passiveSkillId === pk.id ? 'selected' : ''}>${pk.id === curJob.defaultPassive ? '★ ' : ''}${pk.name}</option>`)
+      .map((pk) => {
+        const tag = pk.id === curJob.defaultPassive ? '★ ' : isTower ? '⭐精通·' : '';
+        return `<option value="${pk.id}" title="${pk.desc}" ${cfg.passiveSkillId === pk.id ? 'selected' : ''}>${tag}${pk.name}</option>`;
+      })
       .join('');
 
     const reactionOpts = reactionSkillList
-      .map((rk) => `<option value="${rk.id}" title="${rk.desc}" ${cfg.reactionSkillId === rk.id ? 'selected' : ''}>${rk.id === curJob.defaultReaction ? '★ ' : ''}${rk.name}</option>`)
+      .map((rk) => {
+        const tag = rk.id === curJob.defaultReaction ? '★ ' : isTower ? '⭐精通·' : '';
+        return `<option value="${rk.id}" title="${rk.desc}" ${cfg.reactionSkillId === rk.id ? 'selected' : ''}>${tag}${rk.name}</option>`;
+      })
       .join('');
 
     const slotCardsHtml = SLOTS.map((slot) => {
@@ -645,11 +682,12 @@ export class PrepModalController {
         }`
       : '';
 
+    const totalJobCount = Object.keys(JOBS).length;
     this.modalEl.innerHTML = `
       <div class="prep-dialog">
         <header class="prep-header">
           <div class="prep-title-group">
-            <h2>🛡️ ${isTower ? '高塔远征整备室 · 职业精通树 / 行囊四槽 / 三槽技能' : '部队整备室 · 种族羁绊 / 14职业转职 / 三槽技能 / 四槽配装'}</h2>
+            <h2>🛡️ ${isTower ? '高塔远征整备室 · 三阶职业精通树 / 行囊四槽 / 三槽技能' : `部队整备室 · 种族羁绊 / ${totalJobCount}职业转职 / 三槽技能 / 四槽配装`}</h2>
             <span class="badge-pill">${deckBadgeText}</span>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
@@ -680,19 +718,19 @@ export class PrepModalController {
                   <strong style="color:#93c5fd;font-size:13.5px;">${roster.baseName} · ${curJob.name}</strong>
                   ${levelHeaderBadge}
                 </div>
-                <div style="font-size:11px;color:#fde68a;">种族：${raceObj.icon}${raceObj.name}${isRaceAffinityJob(raceId, cfg.jobId) ? '（★亲和职业 +5%主属/+1速）' : ''}</div>
+                <div style="font-size:11px;color:#fde68a;">种族：${raceObj.icon}${raceObj.name}${isRaceAffinityJob(raceId, cfg.jobId) ? '（★亲和职业 +5%主属/+1速）' : ''} · 索敌：${getJobTargetingStrategy(cfg.jobId).icon}${getJobTargetingStrategy(cfg.jobId).name}</div>
                 ${expSubLine}
                 <div style="font-size:10.5px;color:#94a3b8;">${curJob.desc}</div>
               </div>
             </div>
 
-            <div class="prep-col-title">${isTower ? '14 职业精通树（精通前置职业后开放高阶转职）' : '14 职业转职（★种族亲和，悬浮对比与查看技能）'}</div>
-            <div class="prep-job-grid">${jobCardsHtml}</div>
+            <div class="prep-col-title">${isTower ? `${totalJobCount} 职业精通树（一/二/三级，含种族专属 T3）` : `${totalJobCount} 职业转职（一/二/三级，含种族专属与★亲和）`}</div>
+            <div class="prep-job-tree">${jobCardsHtml}</div>
 
             <div class="prep-col-title">面板属性（${isTower ? `Lv.${curLv} 基础 + 职业修正 + 装备/羁绊` : '含羁绊与被动加成'}）</div>
             <div id="prep-stats-table" class="prep-stats-table">${this.renderStatsTable(cfg, synRes.combined)}</div>
 
-            <div class="prep-col-title">${isTower ? '三槽技能配置（绑定本角色当前与已精通职业）' : '三槽技能配置（随当前激活职业自动绑定）'}</div>
+            <div class="prep-col-title">${isTower ? '三槽技能配置（未精通职业的技能仅在当前职业生效）' : '三槽技能配置（随当前激活职业自动绑定）'}</div>
             <div class="prep-skill-slot" ${tipAttrs(`主动技：${curActiveSk?.name || '无'}`, curActiveSk?.description || '')}>
               <label>⚡ 主动技能槽（满 SP 自动释放）</label>
               <select id="prep-active-skill" class="ffta-select" ${tipAttrs(`主动技：${curActiveSk?.name || '无'}`, curActiveSk?.description || '')}>${activeOpts}</select>

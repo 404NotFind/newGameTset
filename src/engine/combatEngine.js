@@ -67,7 +67,7 @@ function createUnitFromConfig(cfg, team, orderIndex, rules, synergyBonus = {}, u
     upgradeMap: isMonster ? {} : upgradeMap,
   });
 
-  let startSp = passiveSkillId === 'swift_prayer' ? 1 : 0;
+  let startSp = PASSIVE_SKILLS[passiveSkillId]?.startSpBonus || 0;
   startSp += effectiveSyn.startSp || 0;
   if (rules.includes('fast_charge')) {
     startSp = total.maxSp;
@@ -710,24 +710,28 @@ function applyAttackWithReactions(state, attacker, target, rawAmount, events, la
   const reactionId = target.reactionSkillId;
   const dist = attacker ? manhattan(attacker, target) : 99;
 
-  // 1. 替身术：每第 2 次非背刺受击完全闪避（除非被精神集中穿透）
+  // 1. 替身术 / 虚化躲闪：每第 2 次非背刺受击完全闪避（除非被精神集中穿透），并打断攻击者锁定
   if (
-    reactionId === 'shadow_evade' &&
+    (reactionId === 'shadow_evade' || reactionId === 'phase_fade') &&
     !ignoreReactionDef &&
     hitDir !== 'BACK' &&
     target.hitCount % 2 === 0
   ) {
+    if (attacker && attacker.lockedTargetId === target.id) {
+      attacker.lockedTargetId = null;
+    }
+    const rName = REACTION_SKILLS[reactionId]?.name || '替身闪避';
     events.push({
       type: 'REACTION_TRIGGER',
       reactionId,
       unitId: target.id,
       pos: { x: target.x, y: target.y },
-      text: '🪵 替身闪避!',
+      text: reactionId === 'phase_fade' ? '👻 虚化闪避!' : '🪵 替身脱锁!',
     });
     state.logs.push({
       turn: state.turnCount,
       type: 'guard',
-      text: `🪵 ${target.name} 触发受击反应「替身术」，完全闪避了本次攻击！`,
+      text: `🪵 ${target.name} 触发受击反应「${rName}」，完全闪避了本次攻击并打断 ${attacker?.name || '敌方'} 的锁定！`,
     });
     return { dealt: 0, evaded: true };
   }
@@ -765,20 +769,40 @@ function applyAttackWithReactions(state, attacker, target, rawAmount, events, la
       type: 'guard',
       text: `🛡️ ${target.name} 触发「箭矢格挡」，远程减伤 35% 并 +15 CT！`,
     });
-  } else if (reactionId === 'smoke_flask') {
-    finalAmt = Math.max(1, Math.round(finalAmt * 0.75));
-    clearTargetLocksOn(state, target.id);
+  } else if (reactionId === 'wind_veil' && dist >= 2) {
+    finalAmt = Math.max(1, Math.round(finalAmt * 0.7));
+    target.ct += 12;
+    if (attacker && attacker.lockedTargetId === target.id) {
+      attacker.lockedTargetId = null;
+    }
     events.push({
       type: 'REACTION_TRIGGER',
       reactionId,
       unitId: target.id,
       pos: { x: target.x, y: target.y },
-      text: '💨 烟幕脱锁!',
+      text: '🍃 清风脱锁 +12CT',
     });
     state.logs.push({
       turn: state.turnCount,
       type: 'guard',
-      text: `💨 ${target.name} 触发「烟幕药瓶」，受击减伤 25% 并清空敌方索敌锁定！`,
+      text: `🍃 ${target.name} 触发「清风帷幕」，远程减伤 30%、+12 CT 并吹散敌方锁定！`,
+    });
+  } else if (reactionId === 'smoke_flask' || reactionId === 'psychic_cloak') {
+    const factor = reactionId === 'psychic_cloak' ? 0.8 : 0.75;
+    finalAmt = Math.max(1, Math.round(finalAmt * factor));
+    clearTargetLocksOn(state, target.id);
+    const rName = REACTION_SKILLS[reactionId]?.name || '脱锁反应';
+    events.push({
+      type: 'REACTION_TRIGGER',
+      reactionId,
+      unitId: target.id,
+      pos: { x: target.x, y: target.y },
+      text: reactionId === 'psychic_cloak' ? '🧠 灵能干扰!' : '💨 烟幕脱锁!',
+    });
+    state.logs.push({
+      turn: state.turnCount,
+      type: 'guard',
+      text: `💨 ${target.name} 触发「${rName}」，受击减伤并清空敌方索敌锁定！`,
     });
   } else if (reactionId === 'void_phase') {
     finalAmt = Math.max(1, Math.round(finalAmt * 0.8));
@@ -794,6 +818,65 @@ function applyAttackWithReactions(state, attacker, target, rawAmount, events, la
       turn: state.turnCount,
       type: 'guard',
       text: `👁️ ${target.name} 触发「虚空相位」，减伤 20% 并立刻 +20 CT！`,
+    });
+  } else if (reactionId === 'evasive_roll') {
+    finalAmt = Math.max(1, Math.round(finalAmt * 0.8));
+    target.ct += 15;
+    events.push({
+      type: 'REACTION_TRIGGER',
+      reactionId,
+      unitId: target.id,
+      pos: { x: target.x, y: target.y },
+      text: '🏃 灵巧翻滚 +15CT',
+    });
+  } else if (reactionId === 'spell_absorption' && (spec.damageType === 'MAGICAL' || spec.damageType === 'HYBRID')) {
+    finalAmt = Math.max(1, Math.round(finalAmt * 0.7));
+    if (target.sp < target.maxSp) target.sp += 1;
+    events.push({
+      type: 'REACTION_TRIGGER',
+      reactionId,
+      unitId: target.id,
+      pos: { x: target.x, y: target.y },
+      text: '✨ 奥术虹吸 +1SP',
+    });
+  } else if (reactionId === 'petrify_shell') {
+    finalAmt = Math.max(1, Math.round(finalAmt * 0.8));
+    target.shield = (target.shield || 0) + 15;
+    events.push({
+      type: 'REACTION_TRIGGER',
+      reactionId,
+      unitId: target.id,
+      pos: { x: target.x, y: target.y },
+      text: '🪨 石化护壳 +15盾',
+    });
+  } else if (reactionId === 'barricade_mode') {
+    finalAmt = Math.max(1, Math.round(finalAmt * 0.75));
+    target.shield = (target.shield || 0) + 20;
+    events.push({
+      type: 'REACTION_TRIGGER',
+      reactionId,
+      unitId: target.id,
+      pos: { x: target.x, y: target.y },
+      text: '⚙️ 铁壁模式 +20盾',
+    });
+  } else if (reactionId === 'rune_bulwark') {
+    target.shield = (target.shield || 0) + 28;
+    target.ct += 10;
+    events.push({
+      type: 'REACTION_TRIGGER',
+      reactionId,
+      unitId: target.id,
+      pos: { x: target.x, y: target.y },
+      text: '🛡️ 符文护壁 +28盾',
+    });
+  } else if (reactionId === 'parry_riposte') {
+    finalAmt = Math.max(1, Math.round(finalAmt * 0.75));
+    events.push({
+      type: 'REACTION_TRIGGER',
+      reactionId,
+      unitId: target.id,
+      pos: { x: target.x, y: target.y },
+      text: '⚔️ 剑圣招架!',
     });
   } else if (reactionId === 'strike_back' && spec.isBasicAttack && dist <= 1) {
     finalAmt = Math.max(1, Math.round(finalAmt * 0.8));
@@ -951,6 +1034,77 @@ function applyAttackWithReactions(state, attacker, target, rawAmount, events, la
         pos: { x: target.x, y: target.y },
         text: '🎵 返场舞步 +20CT',
       });
+    } else if (reactionId === 'holy_barrier') {
+      const healAmt = Math.max(1, Math.round(target.maxHp * 0.05));
+      target.hp = Math.min(target.maxHp, target.hp + healAmt);
+      target.shield = (target.shield || 0) + 24;
+      events.push({
+        type: 'REACTION_TRIGGER',
+        reactionId,
+        unitId: target.id,
+        pos: { x: target.x, y: target.y },
+        text: '✝️ 圣光庇护 +24盾',
+      });
+    } else if (reactionId === 'parry_riposte' && attacker && attacker.alive && !attacker.airborne && dist <= 2) {
+      const riposte = Math.max(1, Math.round(target.atk * 0.55 * (100 / (100 + attacker.def * 2))));
+      applyRawDamage(state, attacker, riposte, events, '招架反击', 'FRONT');
+    } else if (reactionId === 'static_field' && attacker && attacker.alive && !attacker.airborne && dist <= 4) {
+      const zDmg = Math.max(1, Math.round(target.mag * 0.45 * (100 / (100 + attacker.res * 2))));
+      attacker.ct = Math.max(0, attacker.ct - 12);
+      events.push({
+        type: 'REACTION_TRIGGER',
+        reactionId,
+        unitId: target.id,
+        targetId: attacker.id,
+        pos: { x: target.x, y: target.y },
+        targetPos: { x: attacker.x, y: attacker.y },
+        text: '⚡ 静电力场 -12CT',
+      });
+      applyRawDamage(state, attacker, zDmg, events, '静电', 'FRONT');
+    } else if (reactionId === 'molten_counter' && attacker && attacker.alive && !attacker.airborne && dist <= 2) {
+      const mDmg = Math.max(1, Math.round(target.atk * 0.45));
+      target.shield = (target.shield || 0) + 15;
+      events.push({
+        type: 'REACTION_TRIGGER',
+        reactionId,
+        unitId: target.id,
+        targetId: attacker.id,
+        pos: { x: target.x, y: target.y },
+        targetPos: { x: attacker.x, y: attacker.y },
+        text: '🔥 龙焰反噬',
+      });
+      applyRawDamage(state, attacker, mDmg, events, '龙焰', 'FRONT');
+    } else if ((reactionId === 'corrosive_ooze' || reactionId === 'thorn_ward') && attacker && attacker.alive && !attacker.airborne) {
+      if (reactionId === 'thorn_ward') {
+        target.hp = Math.min(target.maxHp, target.hp + Math.max(1, Math.round(target.maxHp * 0.05)));
+      }
+      if (dist <= 2 || reactionId === 'thorn_ward') {
+        const mult = reactionId === 'corrosive_ooze' ? 0.4 : 0.35;
+        const cDmg = Math.max(1, Math.round(target.mag * mult * (100 / (100 + attacker.res * 2))));
+        events.push({
+          type: 'REACTION_TRIGGER',
+          reactionId,
+          unitId: target.id,
+          targetId: attacker.id,
+          pos: { x: target.x, y: target.y },
+          targetPos: { x: attacker.x, y: attacker.y },
+          text: reactionId === 'corrosive_ooze' ? '🧪 酸液飞溅' : '🌿 荆棘反伤',
+        });
+        applyRawDamage(state, attacker, cDmg, events, reactionId === 'corrosive_ooze' ? '酸液' : '荆棘', 'FRONT');
+      }
+    } else if (reactionId === 'sticky_tongue' && attacker && attacker.alive && !attacker.airborne) {
+      const sDmg = Math.max(1, Math.round(target.atk * 0.4 * (100 / (100 + attacker.def * 2))));
+      attacker.ct = Math.max(0, attacker.ct - 18);
+      events.push({
+        type: 'REACTION_TRIGGER',
+        reactionId,
+        unitId: target.id,
+        targetId: attacker.id,
+        pos: { x: target.x, y: target.y },
+        targetPos: { x: attacker.x, y: attacker.y },
+        text: '👅 黏液 -18CT',
+      });
+      applyRawDamage(state, attacker, sDmg, events, '黏液', 'FRONT');
     }
   }
 
@@ -1176,7 +1330,6 @@ export function stepOneTurn(state) {
     });
 
     if (spec.targetType === 'ALLY') {
-      unit.lockedTargetId = null;
       for (const tInfo of plan.targets) {
         const ally = state.units.find((u) => u.id === tInfo.unitId);
         if (!ally || !ally.alive) continue;
@@ -1208,11 +1361,11 @@ export function stepOneTurn(state) {
         });
       }
     } else {
-      // 普攻锁定目标；主动技能或附着卡牌攻击则打断/重置锁定，下次再重新索敌
-      if (spec.isBasicAttack) {
-        unit.lockedTargetId = plan.targets[0]?.unitId || unit.lockedTargetId || null;
-      } else {
+      // 专注锁敌对决：建立或保持 lockedTargetId，仅显式标记 resetsTarget 的少数技能才会清锁重选
+      if (spec.resetsTarget) {
         unit.lockedTargetId = null;
+      } else if (!unit.lockedTargetId) {
+        unit.lockedTargetId = plan.targets[0]?.unitId || null;
       }
       let totalDealtToEnemies = 0;
       for (const tInfo of plan.targets) {
@@ -1222,7 +1375,7 @@ export function stepOneTurn(state) {
         const guardInfo = spec.isBasicAttack ? findGuardInterceptor(state, target, 'BASIC') : null;
         if (guardInfo) {
           const guardian = guardInfo.guardian;
-          unit.lockedTargetId = null;
+          unit.lockedTargetId = guardian.id;
           consumeAttachedCard(state, guardian, guardInfo.attachedCard.instanceId);
           const est = computeDamageEstimate(state, unit, { x: unit.x, y: unit.y }, guardian, spec, true);
           events.push({
@@ -1359,7 +1512,7 @@ export function stepOneTurn(state) {
         }
       }
 
-      // 技能或修饰卡牌转护盾（血怒狂斩 / 汲魂诅咒 / 鲜血狂怒）
+      // 技能或修饰卡牌转护盾（血怒狂斩 / 汲魂诅咒 / 鲜血狂怒 / 圣枪 / 真龙吐息 / 符文震荡炮）
       const shieldRatio = (spec.shieldGainRatio || 0) + (spec.lifestealShieldRatio || 0);
       if (shieldRatio > 0 && totalDealtToEnemies > 0 && unit.alive) {
         const gainSh = Math.max(1, Math.round(totalDealtToEnemies * shieldRatio));
@@ -1371,6 +1524,29 @@ export function stepOneTurn(state) {
           y: unit.y,
           amount: gainSh,
         });
+      }
+      if (spec.selfShieldFlat && unit.alive) {
+        unit.shield = (unit.shield || 0) + spec.selfShieldFlat;
+        events.push({
+          type: 'SHIELD_GAIN',
+          unitId: unit.id,
+          x: unit.x,
+          y: unit.y,
+          amount: spec.selfShieldFlat,
+        });
+      }
+      if (spec.selfCtGain && unit.alive) {
+        unit.ct += spec.selfCtGain;
+        events.push({ type: 'CT_BOOST', unitId: unit.id, x: unit.x, y: unit.y, amount: spec.selfCtGain });
+      }
+      if (spec.allyAuraCtGrant && unit.alive) {
+        for (const ally of state.units) {
+          if (!ally.alive || ally.team !== unit.team || ally.id === unit.id) continue;
+          if (manhattan(unit, ally) <= 3) {
+            ally.ct += spec.allyAuraCtGrant;
+            events.push({ type: 'CT_BOOST', unitId: ally.id, x: ally.x, y: ally.y, amount: spec.allyAuraCtGrant });
+          }
+        }
       }
 
       // 3. 追加行动附着卡（奥术飞弹 / 灵魂收割 / 极寒新星）
@@ -1472,7 +1648,7 @@ export function stepOneTurn(state) {
       }
     }
   } else if (unit.alive && !plan.acted) {
-    if (plan.chaseTargetId && !unit.lockedTargetId && spec.isBasicAttack) {
+    if (plan.chaseTargetId && !unit.lockedTargetId) {
       unit.lockedTargetId = plan.chaseTargetId;
     }
     state.logs.push({
@@ -1495,8 +1671,9 @@ export function stepOneTurn(state) {
         text: `🔮 ${unit.name} 站在魔力法阵上，回合末额外恢复 1 点 SP。`,
       });
     }
-    if (unit.passiveSkillId === 'chakra_body' && unit.hp < unit.maxHp) {
-      const reg = Math.max(1, Math.round(unit.maxHp * 0.04));
+    if ((unit.passiveSkillId === 'chakra_body' || unit.passiveSkillId === 'slime_split_passive') && unit.hp < unit.maxHp) {
+      const pct = unit.passiveSkillId === 'slime_split_passive' ? 0.06 : 0.04;
+      const reg = Math.max(1, Math.round(unit.maxHp * pct));
       unit.hp = Math.min(unit.maxHp, unit.hp + reg);
       events.push({
         type: 'HEAL',
@@ -1506,6 +1683,20 @@ export function stepOneTurn(state) {
         amount: reg,
         hpAfter: unit.hp,
         maxHp: unit.maxHp,
+      });
+    }
+    if (unit.passiveSkillId === 'stone_skin_passive') {
+      unit.shield = (unit.shield || 0) + 18;
+      events.push({ type: 'SHIELD_GAIN', unitId: unit.id, x: unit.x, y: unit.y, amount: 18 });
+    }
+    if (unit.passiveSkillId === 'dark_ritual_passive') {
+      unit.mag += 3;
+      unit.spd += 1;
+      events.push({ type: 'STATUS_NOTE', unitId: unit.id, x: unit.x, y: unit.y, text: '🕯️ 邪能+3MAG' });
+      state.logs.push({
+        turn: state.turnCount,
+        type: 'info',
+        text: `🕯️ ${unit.name} 完成「邪能仪式」，永久成长 MAG +3、SPD +1（当前 MAG ${unit.mag}）！`,
       });
     }
     const cost = plan.moved && plan.acted

@@ -17,6 +17,7 @@ import {
   EQUIPMENT,
   formatStatBonusText,
   getJob,
+  getJobTargetingStrategy,
   JOBS,
   PLAYER_ROSTER,
   SLOT_LABELS,
@@ -24,7 +25,7 @@ import {
 import { GLOSSARY_TERMS, GUIDE_SECTIONS, tipAttrs } from '../data/glossary.js';
 import { SKILLS } from '../data/skills.js';
 import { MATCH_RULES, STAGES } from '../data/stages.js';
-import { predictUnitAction } from '../engine/ai.js';
+import { predictUnitAction, selectDefaultTarget } from '../engine/ai.js';
 import { getUnitZocTiles, hasPassThroughEnemies, isZocProvider } from '../engine/grid.js';
 import {
   discardHandCard,
@@ -1351,7 +1352,7 @@ function renderBanner() {
       dom.actionBanner.querySelector('#btn-banner-tower-map')?.addEventListener('click', exitTowerDeployToMap);
     } else {
       dom.actionBanner.textContent =
-        '📋 布阵：按住拖动己方立绘调站位；点「🛡️ 部队整备」可增减出战人数(1~6人)、转职14职业、配四槽装备与查看羁绊！';
+        `📋 布阵：按住拖动己方立绘调站位；点「🛡️ 部队整备」可增减出战人数(1~6人)、转职${Object.keys(JOBS).length}职业、配四槽装备与查看羁绊！`;
     }
     return;
   }
@@ -1600,9 +1601,17 @@ function renderBoard() {
       .join('');
 
     const shieldPct = unit.shield > 0 ? Math.min(100, Math.round((unit.shield / unit.maxHp) * 100)) : 0;
+    const strat = getJobTargetingStrategy(unit.jobId);
     const lockedObj = unit.lockedTargetId
       ? battle.units.find((x) => x.id === unit.lockedTargetId && x.alive)
       : null;
+    const defaultTargetInfo =
+      !lockedObj && unit.alive ? selectDefaultTarget(battle, unit) : null;
+    const targetTipLine = lockedObj
+      ? `\n🔒 当前锁定目标：${lockedObj.name}`
+      : defaultTargetInfo?.target
+      ? `\n🎯 ${appState.mode === 'DEPLOY' ? '开战默认目标' : '当前默认目标'}：${defaultTargetInfo.target.name}（${strat.icon}${strat.name}）`
+      : '';
     const attachedTipLines = (unit.attachedCards || [])
       .map((ac) => {
         const cDef = CARDS[ac.cardId];
@@ -1613,12 +1622,13 @@ function renderBoard() {
       })
       .join('');
     token.dataset.tipTitle = `${unit.name}（${FACING_LABEL[unit.facing]}）`;
-    token.dataset.tipBody = `HP ${unit.hp}/${unit.maxHp}${unit.shield > 0 ? ` (+${unit.shield}护盾)` : ''} | SP ${unit.sp}/${unit.maxSp} | CT ${unit.ct}/100${lockedObj ? `\n🎯 当前锁定目标：${lockedObj.name}` : ''}${unit.airborne ? '\n🐉 滞空状态（免疫地面攻击）' : ''}${attachedTipLines}`;
+    token.dataset.tipBody = `HP ${unit.hp}/${unit.maxHp}${unit.shield > 0 ? ` (+${unit.shield}护盾)` : ''} | SP ${unit.sp}/${unit.maxSp} | CT ${unit.ct}/100\n🧭 索敌策略：${strat.icon} ${strat.name}${targetTipLine}${unit.airborne ? '\n🐉 滞空状态（免疫地面攻击）' : ''}${attachedTipLines}`;
 
     token.innerHTML = `
       <div class="unit-hud-top">
         ${unit.isBoss ? '<div class="boss-tag">👑 BOSS</div>' : ''}
         <div style="display:flex;align-items:center;gap:3px;">
+          ${unit.team === TEAM_PLAYER ? `<span class="unit-color-dot" style="background:${getUnitLineColor(battle, unit).hex};"></span>` : ''}
           <div class="sp-dots">${spDotsHtml}</div>
           <div class="attached-badges">${attachedHtml}</div>
         </div>
@@ -1643,11 +1653,54 @@ function renderBoard() {
   renderIntentOverlay(prediction, activeUnit, cs);
 }
 
+const UNIT_LINE_COLORS = [
+  '#38bdf8',
+  '#fbbf24',
+  '#34d399',
+  '#c084fc',
+  '#fb7185',
+  '#f97316',
+  '#a3e635',
+  '#2dd4bf',
+];
+
+function getUnitLineColor(battle, unit) {
+  if (!unit || unit.team !== TEAM_PLAYER) {
+    return { hex: '#f87171', markerId: 'arrow-u-enemy' };
+  }
+  const players = (battle?.units || []).filter((u) => u.team === TEAM_PLAYER);
+  const idx = Math.max(0, players.findIndex((u) => u.id === unit.id));
+  const cIdx = idx % UNIT_LINE_COLORS.length;
+  return { hex: UNIT_LINE_COLORS[cIdx], markerId: `arrow-u-${cIdx}` };
+}
+
 function cellCenter(pos, cs) {
   return {
     cx: pos.x * cs + cs / 2,
     cy: pos.y * cs + cs / 2,
   };
+}
+
+function drawHighlightedTargetArc(parts, fromUnit, targetUnit, colorHex, markerId, labelText, cs) {
+  const p1 = cellCenter(fromUnit, cs);
+  const p2 = cellCenter(targetUnit, cs);
+  const r = cs * 0.34;
+  const mx = (p1.cx + p2.cx) / 2;
+  const my = (p1.cy + p2.cy) / 2;
+  const pillW = Math.max(54, labelText.length * 10 + 14);
+  parts.push(
+    `<line x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}" stroke="${colorHex}" stroke-width="6.5" opacity="0.22" stroke-linecap="round"/>`,
+    `<line x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}" stroke="${colorHex}" stroke-width="2.9" stroke-dasharray="6 3" opacity="0.96" marker-end="url(#${markerId})"/>`,
+    `<g class="lock-reticle-ring">
+       <circle cx="${p2.cx}" cy="${p2.cy}" r="${r}" fill="none" stroke="${colorHex}" stroke-width="2.4" stroke-dasharray="6 4"/>
+       <line x1="${p2.cx - r - 4}" y1="${p2.cy}" x2="${p2.cx - r + 4}" y2="${p2.cy}" stroke="#fef08a" stroke-width="2"/>
+       <line x1="${p2.cx + r - 4}" y1="${p2.cy}" x2="${p2.cx + r + 4}" y2="${p2.cy}" stroke="#fef08a" stroke-width="2"/>
+       <line x1="${p2.cx}" y1="${p2.cy - r - 4}" x2="${p2.cx}" y2="${p2.cy - r + 4}" stroke="#fef08a" stroke-width="2"/>
+       <line x1="${p2.cx}" y1="${p2.cy + r - 4}" x2="${p2.cx}" y2="${p2.cy + r + 4}" stroke="#fef08a" stroke-width="2"/>
+     </g>`,
+    `<rect x="${mx - pillW / 2}" y="${my - 10}" width="${pillW}" height="18" rx="9" fill="rgba(15,23,42,0.92)" stroke="${colorHex}" stroke-width="1.3"/>`,
+    `<text x="${mx}" y="${my + 3}" text-anchor="middle" font-size="10.2" font-weight="700" fill="#fef3c7">${labelText}</text>`
+  );
 }
 
 function renderIntentOverlay(prediction, activeUnit, cs) {
@@ -1656,6 +1709,11 @@ function renderIntentOverlay(prediction, activeUnit, cs) {
   const h = cs * currentStage().rows;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   dom.vfxSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+  const unitMarkers = UNIT_LINE_COLORS.map(
+    (hex, idx) =>
+      `<marker id="arrow-u-${idx}" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="${hex}"/></marker>`
+  ).join('');
 
   const parts = [`
     <defs>
@@ -1674,6 +1732,10 @@ function renderIntentOverlay(prediction, activeUnit, cs) {
       <marker id="arrow-amber" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto">
         <path d="M0,0 L0,6 L6,3 z" fill="#f59e0b"/>
       </marker>
+      <marker id="arrow-u-enemy" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L7,3 z" fill="#f87171"/>
+      </marker>
+      ${unitMarkers}
     </defs>
   `];
 
@@ -1691,6 +1753,40 @@ function renderIntentOverlay(prediction, activeUnit, cs) {
         }
       }
     }
+  }
+
+  const selected = appState.battle.units.find((u) => u.id === appState.selectedUnitId && u.alive);
+
+  if (appState.mode === 'DEPLOY') {
+    for (const pu of appState.battle.units) {
+      if (!pu.alive || pu.team !== TEAM_PLAYER) continue;
+      if (selected && pu.id === selected.id) continue;
+      const defInfo = selectDefaultTarget(appState.battle, pu);
+      if (!defInfo?.target) continue;
+      const p1 = cellCenter(pu, cs);
+      const p2 = cellCenter(defInfo.target, cs);
+      const { hex, markerId } = getUnitLineColor(appState.battle, pu);
+      parts.push(
+        `<line x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}" stroke="${hex}" stroke-width="2" stroke-dasharray="5 4" opacity="${selected ? '0.28' : '0.68'}" marker-end="url(#${markerId})"/>`
+      );
+    }
+    if (selected) {
+      const defInfo = selectDefaultTarget(appState.battle, selected);
+      if (defInfo?.target) {
+        const { hex, markerId } = getUnitLineColor(appState.battle, selected);
+        drawHighlightedTargetArc(
+          parts,
+          selected,
+          defInfo.target,
+          hex,
+          markerId,
+          `${defInfo.strategy.icon}${defInfo.strategy.shortLabel}`,
+          cs
+        );
+      }
+    }
+    svg.innerHTML = parts.join('');
+    return;
   }
 
   if (prediction && activeUnit) {
@@ -1734,26 +1830,41 @@ function renderIntentOverlay(prediction, activeUnit, cs) {
     }
   }
 
-  // 自走棋锁敌准星指示器（优先展示当前选中单位或行动单位的锁定对象）
-  const focusUnit =
-    appState.battle.units.find((u) => u.id === appState.selectedUnitId && u.alive && u.lockedTargetId) ||
-    (activeUnit && activeUnit.alive && activeUnit.lockedTargetId ? activeUnit : null);
-  if (focusUnit && focusUnit.lockedTargetId) {
-    const locked = appState.battle.units.find((u) => u.id === focusUnit.lockedTargetId && u.alive);
+  // 战斗阶段：为已锁定目标的存活我方单位绘制各自专属颜色的细线；选中任意角色后高亮展示其锁定目标或当前默认攻击目标
+  for (const pu of appState.battle.units) {
+    if (!pu.alive || pu.team !== TEAM_PLAYER || !pu.lockedTargetId) continue;
+    if (selected && pu.id === selected.id) continue;
+    const lt = appState.battle.units.find((x) => x.id === pu.lockedTargetId && x.alive);
+    if (!lt) continue;
+    const p1 = cellCenter(pu, cs);
+    const p2 = cellCenter(lt, cs);
+    const { hex, markerId } = getUnitLineColor(appState.battle, pu);
+    parts.push(
+      `<line x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}" stroke="${hex}" stroke-width="1.8" stroke-dasharray="4 4" opacity="${selected ? '0.24' : '0.52'}" marker-end="url(#${markerId})"/>`
+    );
+  }
+
+  const focusUnit = selected || (activeUnit && activeUnit.alive ? activeUnit : null);
+  if (focusUnit && focusUnit.alive && !focusUnit.airborne) {
+    const { hex, markerId } = getUnitLineColor(appState.battle, focusUnit);
+    const locked = focusUnit.lockedTargetId
+      ? appState.battle.units.find((u) => u.id === focusUnit.lockedTargetId && u.alive)
+      : null;
     if (locked) {
-      const p1 = cellCenter(focusUnit, cs);
-      const p2 = cellCenter(locked, cs);
-      const r = cs * 0.34;
-      parts.push(
-        `<line x1="${p1.cx}" y1="${p1.cy}" x2="${p2.cx}" y2="${p2.cy}" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4 4" opacity="0.72" marker-end="url(#arrow-amber)"/>`,
-        `<g class="lock-reticle-ring">
-           <circle cx="${p2.cx}" cy="${p2.cy}" r="${r}" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-dasharray="6 4"/>
-           <line x1="${p2.cx - r - 4}" y1="${p2.cy}" x2="${p2.cx - r + 4}" y2="${p2.cy}" stroke="#fde047" stroke-width="2"/>
-           <line x1="${p2.cx + r - 4}" y1="${p2.cy}" x2="${p2.cx + r + 4}" y2="${p2.cy}" stroke="#fde047" stroke-width="2"/>
-           <line x1="${p2.cx}" y1="${p2.cy - r - 4}" x2="${p2.cx}" y2="${p2.cy - r + 4}" stroke="#fde047" stroke-width="2"/>
-           <line x1="${p2.cx}" y1="${p2.cy + r - 4}" x2="${p2.cx}" y2="${p2.cy + r + 4}" stroke="#fde047" stroke-width="2"/>
-         </g>`
-      );
+      drawHighlightedTargetArc(parts, focusUnit, locked, hex, markerId, '🔒锁定', cs);
+    } else {
+      const defInfo = selectDefaultTarget(appState.battle, focusUnit);
+      if (defInfo?.target) {
+        drawHighlightedTargetArc(
+          parts,
+          focusUnit,
+          defInfo.target,
+          hex,
+          markerId,
+          `${defInfo.strategy.icon}默认·${defInfo.strategy.shortLabel}`,
+          cs
+        );
+      }
     }
   }
 
@@ -1858,9 +1969,16 @@ function renderInspector() {
           </div>
         </div>`;
 
+  const strat = getJobTargetingStrategy(unit.jobId);
+  const currentDefaultTarget = unit.alive ? selectDefaultTarget(appState.battle, unit) : null;
   const lockedTargetObj = unit.lockedTargetId
     ? appState.battle.units.find((u) => u.id === unit.lockedTargetId && u.alive)
     : null;
+  const targetStatusHtml = lockedTargetObj
+    ? `<span class="lock-pill" ${tipAttrs(GLOSSARY_TERMS.lockedTarget.title, GLOSSARY_TERMS.lockedTarget.body)}>🔒 锁定目标：${lockedTargetObj.name}</span>`
+    : currentDefaultTarget?.target
+    ? `<span class="lock-pill" ${tipAttrs(`${appState.mode === 'DEPLOY' ? '开战默认目标' : '当前默认目标'}（${strat.icon} ${strat.name}）`, `${strat.desc}\n当前判定：${currentDefaultTarget.inRangeNow ? '射程内可直接接战' : currentDefaultTarget.inEngageRange ? '移动+攻击范围内可接敌' : '超出本回合接敌距离，将优先推进追击'}${appState.mode === 'BATTLE' ? '\n（若目标发生位移，重新索敌前默认对象会随站位实时变化）' : ''}`)}>🎯 ${appState.mode === 'DEPLOY' ? '开战目标' : '当前默认'}：${currentDefaultTarget.target.name}</span>`
+    : '';
 
   const masteredJobsList = Object.entries(unit.jobMastery || {})
     .filter(([jid, prog]) => JOBS[jid] && (prog || 0) >= (JOBS[jid].masteryNeed || 1))
@@ -1877,13 +1995,14 @@ function renderInspector() {
       </div>
       <div style="flex:1;min-width:0;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:13.5px;color:${unit.team === TEAM_PLAYER ? '#93c5fd' : '#fca5a5'}">${unit.name}</strong>
+          <strong style="font-size:13.5px;display:inline-flex;align-items:center;gap:5px;color:${unit.team === TEAM_PLAYER ? '#93c5fd' : '#fca5a5'}">${unit.team === TEAM_PLAYER ? `<span class="unit-color-dot" style="background:${getUnitLineColor(appState.battle, unit).hex};"></span>` : ''}${unit.name}</strong>
           <span style="font-size:11px;color:#fde68a;" ${tipAttrs(GLOSSARY_TERMS.facing.title, GLOSSARY_TERMS.facing.body)}>${FACING_LABEL[unit.facing]}</span>
         </div>
         <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Lv.${unit.level || 1} · ${summary.raceName} · ${summary.jobName}</div>
         ${masteryInspectorHtml}
         <div style="font-size:11px;color:#cbd5e1;margin-top:2px;" ${tipAttrs('SP 与 CT 资源', `${GLOSSARY_TERMS.sp.body}\n\n${GLOSSARY_TERMS.ct.body}`)}>(${unit.x},${unit.y}) · SP ${unit.sp}/${unit.maxSp} · CT ${unit.ct}${unit.shield > 0 ? ` · 护盾 ${unit.shield}` : ''}</div>
-        ${lockedTargetObj ? `<span class="lock-pill" ${tipAttrs(GLOSSARY_TERMS.lockedTarget.title, GLOSSARY_TERMS.lockedTarget.body)}>🎯 锁定目标：${lockedTargetObj.name}</span>` : ''}
+        <span class="strategy-pill" ${tipAttrs(`职业索敌特性：${strat.icon} ${strat.name}`, strat.desc)}>${strat.icon} ${strat.name}</span>
+        ${targetStatusHtml}
         ${isZocProvider(unit) ? `<span class="trait-pill zoc" ${tipAttrs('重装 ZOC 控制区', '周围 4 格会阻滞敌方近战单位借道绕过（可穿过友军，敌方踏入即停步）。')}>🛡️ ZOC 控制</span>` : ''}
         ${hasPassThroughEnemies(unit) ? `<span class="trait-pill shadow-step" ${tipAttrs('影步穿人（忍者特性）', '无视敌方单位碰撞与前排 ZOC 控制区，可自由绕行切入敌阵后排。')}>💨 影步穿人</span>` : ''}
       </div>

@@ -3,7 +3,7 @@ export const RACES = {
     id: 'human',
     name: '人类',
     icon: '🧑',
-    affinityJobs: ['paladin', 'fighter', 'spellblade'],
+    affinityJobs: ['paladin', 'fighter', 'spellblade', 'scout', 'templar', 'royal_commander'],
     raceCards: ['tactical_order'],
     tiers: [
       { count: 2, label: '(2) 全队 ATK/MAG +6%，卡池+1「战术号令」', bonus: { atkPct: 0.06, magPct: 0.06 }, bonusCards: ['tactical_order'] },
@@ -14,7 +14,7 @@ export const RACES = {
     id: 'dragonkin',
     name: '龙裔',
     icon: '🐉',
-    affinityJobs: ['dragoon', 'fighter', 'monk', 'berserker'],
+    affinityJobs: ['dragoon', 'fighter', 'monk', 'berserker', 'templar', 'dragon_sovereign'],
     raceCards: ['dragon_breath'],
     tiers: [
       { count: 2, label: '(2) 全队 HP +12%，ATK +8%，卡池+1「龙威吐息」', bonus: { hpPct: 0.12, atkPct: 0.08 }, bonusCards: ['dragon_breath'] },
@@ -25,7 +25,7 @@ export const RACES = {
     id: 'elf',
     name: '精灵',
     icon: '🧝',
-    affinityJobs: ['sniper', 'white_mage', 'ninja', 'bard'],
+    affinityJobs: ['sniper', 'white_mage', 'ninja', 'bard', 'scout', 'elementalist', 'starlight_archer'],
     raceCards: ['wind_stride'],
     tiers: [
       { count: 2, label: '(2) 全队 SPD +2，治疗/远程 +10%，卡池+1「林风迅步」', bonus: { spdFlat: 2, rangedHealPct: 0.1 }, bonusCards: ['wind_stride'] },
@@ -36,7 +36,7 @@ export const RACES = {
     id: 'arcane_kin',
     name: '秘法裔',
     icon: '🔮',
-    affinityJobs: ['black_mage', 'time_mage', 'spellblade', 'necromancer'],
+    affinityJobs: ['black_mage', 'time_mage', 'spellblade', 'necromancer', 'elementalist', 'archmage'],
     raceCards: ['mana_siphon'],
     tiers: [
       { count: 2, label: '(2) 全队 MAG +10%，RES +4，卡池+1「魔力虹吸」', bonus: { magPct: 0.1, resFlat: 4 }, bonusCards: ['mana_siphon'] },
@@ -47,7 +47,7 @@ export const RACES = {
     id: 'dwarf',
     name: '矮人',
     icon: '🛡️',
-    affinityJobs: ['paladin', 'monk', 'sniper', 'alchemist'],
+    affinityJobs: ['paladin', 'monk', 'sniper', 'alchemist', 'templar', 'rune_smith'],
     raceCards: ['iron_fortress'],
     tiers: [
       { count: 2, label: '(2) 全队 DEF +5，HP +15，卡池+1「符文壁垒」', bonus: { defFlat: 5, hpFlat: 15 }, bonusCards: ['iron_fortress'] },
@@ -61,7 +61,7 @@ export const CLASS_TRAITS = {
     id: 'vanguard',
     name: '重装先锋',
     icon: '⚔️',
-    jobs: ['paladin', 'dragoon', 'fighter', 'berserker'],
+    jobs: ['paladin', 'dragoon', 'fighter', 'berserker', 'templar', 'royal_commander', 'dragon_sovereign'],
     tiers: [
       { count: 2, label: '(2) 全队开局 25 护盾，卡池+1「战吼破阵」', bonus: { startShield: 25 }, bonusCards: ['war_cry'] },
       { count: 3, label: '(3) 全队 DEF +6，开局护盾升至 55', bonus: { defFlat: 6, startShield: 55 } },
@@ -71,7 +71,7 @@ export const CLASS_TRAITS = {
     id: 'shadow',
     name: '暗影游侠',
     icon: '🗡️',
-    jobs: ['ninja', 'sniper', 'alchemist'],
+    jobs: ['ninja', 'sniper', 'alchemist', 'scout', 'starlight_archer'],
     tiers: [
       { count: 2, label: '(2) 全队 SPD +2，侧/背击 +12%，卡池+1「暗影奇袭」', bonus: { spdFlat: 2, flankDmgPct: 0.12 }, bonusCards: ['shadow_ambush'] },
       { count: 3, label: '(3) 全队背击额外 +20% 伤害', bonus: { spdFlat: 3, flankDmgPct: 0.22 } },
@@ -81,7 +81,7 @@ export const CLASS_TRAITS = {
     id: 'elemental',
     name: '元素魔导',
     icon: '✨',
-    jobs: ['black_mage', 'spellblade', 'necromancer'],
+    jobs: ['black_mage', 'spellblade', 'necromancer', 'elementalist', 'archmage'],
     tiers: [
       { count: 2, label: '(2) 全队 MAG +10%，卡池+1「魔力聚焦」', bonus: { magPct: 0.1 }, bonusCards: ['mana_focus'] },
       { count: 3, label: '(3) 开局能量 +1，全队魔伤 +15%', bonus: { magPct: 0.15, startEnergy: 1 } },
@@ -91,7 +91,7 @@ export const CLASS_TRAITS = {
     id: 'sanctum',
     name: '圣域时秘',
     icon: '⏳',
-    jobs: ['white_mage', 'time_mage', 'monk', 'bard'],
+    jobs: ['white_mage', 'time_mage', 'monk', 'bard', 'rune_smith'],
     tiers: [
       { count: 2, label: '(2) 受击回 2.5% MaxHP，卡池+1「圣域启示」', bonus: { hitRegenPct: 0.025 }, bonusCards: ['sanctum_blessing'] },
       { count: 3, label: '(3) 全队 RES +6，受击回复升至 4.5%', bonus: { resFlat: 6, hitRegenPct: 0.045 } },
@@ -104,16 +104,24 @@ const JOB_TO_TRAIT = {
   dragoon: 'vanguard',
   fighter: 'vanguard',
   berserker: 'vanguard',
+  templar: 'vanguard',
+  royal_commander: 'vanguard',
+  dragon_sovereign: 'vanguard',
   ninja: 'shadow',
   sniper: 'shadow',
   alchemist: 'shadow',
+  scout: 'shadow',
+  starlight_archer: 'shadow',
   black_mage: 'elemental',
   spellblade: 'elemental',
   necromancer: 'elemental',
+  elementalist: 'elemental',
+  archmage: 'elemental',
   white_mage: 'sanctum',
   time_mage: 'sanctum',
   monk: 'sanctum',
   bard: 'sanctum',
+  rune_smith: 'sanctum',
 };
 
 export function getTraitForJob(jobId) {
@@ -134,7 +142,7 @@ export function evaluateSynergies(unitConfigs = [], options = {}) {
   const thresholdReduction = options.thresholdReduction || 0;
 
   for (const u of unitConfigs) {
-    if (u.isMonster || ['goblin_sapper', 'void_eye', 'bone_behemoth', 'frost_lich', 'crimson_wyrm'].includes(u.jobId)) {
+    if (u.isMonster || !JOB_TO_TRAIT[u.jobId]) {
       continue;
     }
     if (u.raceId) {

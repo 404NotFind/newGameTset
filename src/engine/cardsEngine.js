@@ -257,13 +257,12 @@ export function playCardForTeam(state, team, handIndex, carrierId, options = {})
       energy.current -= cost;
       if (team === TEAM_PLAYER) state.cardsPlayedThisWindow = (state.cardsPlayedThisWindow || 0) + 1;
       carrier.ct += cardDef.ctBonus || 50;
-      carrier.lockedTargetId = null;
       deck.hand.splice(handIndex, 1);
       deck.exhaust.push(handCard);
       state.logs.push({
         turn: state.turnCount,
         type: 'card',
-        text: `⏱️ ${sideLabel}消耗 ${cost} 费对 ${carrier.name} 瞬发「${cardDef.name}」，CT +${cardDef.ctBonus || 50}（当前 CT ${carrier.ct}）并重置索敌！`,
+        text: `⏱️ ${sideLabel}消耗 ${cost} 费对 ${carrier.name} 瞬发「${cardDef.name}」，CT +${cardDef.ctBonus || 50}（当前 CT ${carrier.ct}）！`,
       });
       return {
         ok: true,
@@ -327,7 +326,6 @@ export function playCardForTeam(state, team, handIndex, carrierId, options = {})
       energy.current -= cost;
       if (team === TEAM_PLAYER) state.cardsPlayedThisWindow = (state.cardsPlayedThisWindow || 0) + 1;
       ally.shield = (ally.shield || 0) + (cardDef.shieldAmount || 65);
-      carrier.lockedTargetId = null;
       deck.hand.splice(handIndex, 1);
       deck.exhaust.push(handCard);
       state.logs.push({
@@ -355,14 +353,14 @@ export function playCardForTeam(state, team, handIndex, carrierId, options = {})
       const shAmt = cardDef.shieldAmount || 0;
       carrier.ct += ctBonus;
       carrier.shield = (carrier.shield || 0) + shAmt;
-      carrier.lockedTargetId = null;
-      if (cardDef.id === 'wind_stride') clearTargetLocksOn(state, carrier.id);
+      if (cardDef.resetsTarget) carrier.lockedTargetId = null;
+      if (cardDef.clearsIncomingLocks) clearTargetLocksOn(state, carrier.id);
       deck.hand.splice(handIndex, 1);
       deck.exhaust.push(handCard);
       state.logs.push({
         turn: state.turnCount,
         type: 'card',
-        text: `⚡ ${sideLabel}消耗 ${cost} 费对 ${carrier.name} 发动「${cardDef.name}」（+${ctBonus} CT、+${shAmt} 护盾）！`,
+        text: `⚡ ${sideLabel}消耗 ${cost} 费对 ${carrier.name} 发动「${cardDef.name}」（+${ctBonus} CT、+${shAmt} 护盾${cardDef.resetsTarget ? '，并重置索敌' : ''}）！`,
       });
       return {
         ok: true,
@@ -381,7 +379,6 @@ export function playCardForTeam(state, team, handIndex, carrierId, options = {})
       energy.current -= cost;
       if (team === TEAM_PLAYER) state.cardsPlayedThisWindow = (state.cardsPlayedThisWindow || 0) + 1;
       carrier.sp = Math.min(carrier.maxSp, carrier.sp + (cardDef.spGain || 2));
-      carrier.lockedTargetId = null;
       deck.hand.splice(handIndex, 1);
       deck.exhaust.push(handCard);
       state.logs.push({
@@ -410,7 +407,6 @@ export function playCardForTeam(state, team, handIndex, carrierId, options = {})
         a.ct += cardDef.teamCtBonus || 15;
         a.shield = (a.shield || 0) + (cardDef.teamShieldAmount || 20);
       }
-      carrier.lockedTargetId = null;
       deck.hand.splice(handIndex, 1);
       deck.exhaust.push(handCard);
       state.logs.push({
@@ -445,7 +441,6 @@ export function playCardForTeam(state, team, handIndex, carrierId, options = {})
         t.hp = Math.min(t.maxHp, t.hp + healAmt);
         t.sp = Math.min(t.maxSp, t.sp + (cardDef.spGain || 1));
       }
-      carrier.lockedTargetId = null;
       deck.hand.splice(handIndex, 1);
       deck.exhaust.push(handCard);
       state.logs.push({
@@ -487,9 +482,6 @@ export function playCardForTeam(state, team, handIndex, carrierId, options = {})
 
   energy.current -= cost;
   if (team === TEAM_PLAYER) state.cardsPlayedThisWindow = (state.cardsPlayedThisWindow || 0) + 1;
-
-  // 打断载体旧的普攻索敌锁定，使其允许按卡牌新机制重新索敌
-  carrier.lockedTargetId = null;
 
   deck.hand.splice(handIndex, 1);
   carrier.attachedCards.push({

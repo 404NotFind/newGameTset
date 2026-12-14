@@ -36,13 +36,18 @@ export function isZocProvider(unit) {
       !unit.airborne &&
       (unit.jobId === 'paladin' ||
         unit.jobId === 'fighter' ||
+        unit.jobId === 'templar' ||
+        unit.jobId === 'royal_commander' ||
+        unit.jobId === 'dragon_sovereign' ||
         unit.jobId === 'bone_behemoth' ||
+        unit.jobId === 'obsidian_gargoyle' ||
+        unit.jobId === 'clockwork_sentinel' ||
         unit.jobId === 'crimson_wyrm')
   );
 }
 
 export function hasPassThroughEnemies(unit) {
-  return Boolean(unit && unit.jobId === 'ninja');
+  return Boolean(unit && (unit.jobId === 'ninja' || unit.passiveSkillId === 'ethereal_body'));
 }
 
 export function isInEnemyZoc(state, x, y, team) {
