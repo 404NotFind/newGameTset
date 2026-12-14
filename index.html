@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>法典与晶石 · 2.5D 暗黑战棋 v0.8</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部单行主控栏 -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-title">⚔️ 法典与晶石 <span class="ver-tag">v0.8</span></div>
+        <div class="mode-switch">
+          <button id="btn-mode-sandbox" class="mode-btn active">⚔️ 自由演武</button>
+          <button id="btn-mode-tower" class="mode-btn">🏰 高塔远征</button>
+        </div>
+        <select id="stage-select" class="ffta-select"></select>
+        <span id="phase-badge" class="phase-badge">战前布阵</span>
+        <div id="active-rules-pills" class="active-rules-pills"></div>
+      </div>
+
+      <div class="control-group">
+        <button id="btn-open-guide" class="btn btn-ghost">📖 词条说明</button>
+        <button id="btn-open-prep" class="btn btn-primary">🛡️ 部队整备（转职/三槽/配装）</button>
+        <button id="btn-start-battle" class="btn btn-gold">⚔️ 开始战斗</button>
+        <button id="btn-restore-default" class="btn btn-ghost">⟲ 恢复默认站位</button>
+
+        <button id="btn-step" class="btn btn-primary" hidden>⏭ 执行回合</button>
+        <button id="btn-auto" class="btn btn-emerald" hidden>▶ 自动演武</button>
+        <button id="btn-pause" class="btn btn-amber" hidden>⏸ 暂停</button>
+        <button id="btn-speed" class="btn btn-ghost" hidden>1× 倍速</button>
+        <button id="btn-reset" class="btn btn-ghost" hidden>↺ 重回布阵</button>
+      </div>
+    </header>
+
+    <!-- 高塔远征（Roguelike 爬塔主视图） -->
+    <section id="tower-view" class="tower-view" hidden></section>
+
+    <!-- 独立横向 CT 行动顺位条 -->
+    <section class="ct-bar">
+      <div class="ct-bar-title">⏱️ CT 顺位预览</div>
+      <div id="ct-timeline" class="ct-timeline"></div>
+    </section>
+
+    <!-- 主体双区布局：左侧 2.5D 奇幻舞台 + 右侧战术信息坞 -->
+    <main class="workspace">
+      <!-- 左侧主战场 -->
+      <section class="battle-arena">
+        <div id="action-banner" class="action-banner">
+          按住拖动己方立绘调整站位；点击选中角色；左侧实时显示自走棋羁绊。
+        </div>
+
+        <!-- 2.5D 舞台视口：奇幻背景幕布 + 自走棋羁绊条 + 透视地板与全身立绘 -->
+        <div class="stage-viewport">
+          <div id="stage-art-bg" class="stage-backdrop"></div>
+
+          <!-- 左侧悬浮自走棋羁绊栏 -->
+          <aside id="synergy-bar" class="synergy-bar"></aside>
+
+          <!-- 2.5D 透视地板 + 站立层 -->
+          <div id="board-frame" class="board-frame">
+            <div id="board-tiles" class="board-tiles"></div>
+            <svg id="intent-overlay" class="intent-overlay"></svg>
+            <div id="unit-layer" class="unit-layer"></div>
+            <div id="vfx-layer" class="vfx-layer">
+              <svg id="vfx-svg" class="vfx-svg"></svg>
+              <div id="fx-layer" class="fx-layer"></div>
+            </div>
+          </div>
+
+          <!-- 非 3D 倾斜顶层浮字与开局羁绊展示层（永不被立绘或场景遮挡） -->
+          <div id="stage-float-layer" class="stage-float-layer"></div>
+          <div id="synergy-splash" class="synergy-splash" hidden></div>
+        </div>
+
+        <!-- 底部统帅手牌坞（黄铜能量球 + 限1卡 + 卡池入口） -->
+        <div class="hand-tray">
+          <div class="energy-column">
+            <div id="energy-orb" class="energy-orb" data-tip-title="统帅能量池（初始 1 / 上限 6）" data-tip-body="每场开局 1 费；己方单位每次行动结束 +1 费，己方受到敌方伤害 +1 费。">
+              <span id="energy-value" class="energy-value">1/6</span>
+              <span class="energy-sub">能量</span>
+            </div>
+            <span id="window-limit-badge" class="window-limit-badge">本轮可打 1 张</span>
+            <button id="btn-open-deck" class="btn btn-deck-view">📚 卡池 (0)</button>
+          </div>
+
+          <div class="hand-main">
+            <div class="hand-header">
+              <div class="hand-title">
+                <span>🃏 统帅手牌</span>
+                <span id="hand-counter" class="badge-pill">0 / 5</span>
+                <span id="deck-counter" class="deck-pill">卡池 0 · 已消耗 0</span>
+              </div>
+              <div id="commander-skill-box" class="commander-skill-box"></div>
+              <div id="card-prompt" class="card-prompt">行动结束抽 1 张；可随时弃牌触发统帅技</div>
+            </div>
+            <div id="hand-cards" class="hand-cards"></div>
+          </div>
+
+          <div id="discard-bin" class="discard-bin" data-tip-title="弃牌炉（拖拽手牌至此弃置）" data-tip-body="战斗中将任意手牌（含0费或载体阵亡卡）拖拽至此即可弃牌进入消耗区，不占本轮出牌次数；若装备弃牌型统帅技能将自动触发收益！">
+            <div class="discard-bin-icon">🗑️</div>
+            <div class="discard-bin-label">拖此弃牌</div>
+            <div id="discard-bin-hint" class="discard-bin-hint">已消耗 0</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右侧固定 350px 战术信息坞 -->
+      <aside class="right-dock">
+        <!-- 上半区：单位检视与三槽/朝向配置 -->
+        <section class="dock-card inspector-card">
+          <div class="dock-header">
+            <span>🧭 单位检视与三槽配置</span>
+          </div>
+          <div id="unit-inspector" class="unit-inspector">
+            <div class="empty-tip">点击舞台上的角色查看全身立绘、属性、三槽技能与装备。</div>
+          </div>
+        </section>
+
+        <!-- 下半区：标签切换页 -->
+        <section class="dock-card tabs-card">
+          <div class="dock-tabs">
+            <button class="tab-btn active" data-tab="combat">🎯 意图与战报</button>
+            <button class="tab-btn" data-tab="rules">📜 战局法典</button>
+            <button class="tab-btn" data-tab="hint">💡 关卡提示</button>
+          </div>
+
+          <div id="tab-combat" class="tab-pane active">
+            <div id="intent-summary" class="intent-summary"></div>
+            <div class="log-divider">📖 实时战报</div>
+            <div id="battle-log" class="battle-log"></div>
+          </div>
+
+          <div id="tab-rules" class="tab-pane">
+            <div id="rules-list" class="rules-list"></div>
+          </div>
+
+          <div id="tab-hint" class="tab-pane">
+            <div id="stage-hint" class="stage-hint"></div>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <!-- 经典 SLG 三栏部队整备窗口 -->
+    <div id="prep-modal" class="modal-backdrop" hidden></div>
+
+    <!-- 专属卡池与抽牌概率界面 -->
+    <div id="deck-modal" class="modal-backdrop" hidden></div>
+
+    <!-- 词条说明手册弹窗 -->
+    <div id="guide-modal" class="modal-backdrop" hidden></div>
+
+    <!-- 全局悬浮词条浮层 -->
+    <div id="global-tooltip" class="global-tooltip" hidden></div>
+
+    <!-- 曲线瞄准箭头层 -->
+    <svg id="sts-arrow-layer" class="sts-arrow-layer"></svg>
+
+    <!-- 拖拽跟随幽灵 -->
+    <div id="drag-ghost" class="drag-ghost" hidden></div>
+
+    <!-- 朝向选择浮层（疾步换向专用） -->
+    <div id="facing-modal" class="modal-backdrop" hidden>
+      <div class="modal-card">
+        <h3>选择「疾步换向」后的朝向</h3>
+        <div class="facing-picker">
+          <button class="btn btn-primary" data-facing="N">↑ 北（上）</button>
+          <div class="facing-row">
+            <button class="btn btn-primary" data-facing="W">← 西（左）</button>
+            <button class="btn btn-primary" data-facing="E">→ 东（右）</button>
+          </div>
+          <button class="btn btn-primary" data-facing="S">↓ 南（下）</button>
+        </div>
+        <button id="btn-cancel-modal" class="btn btn-ghost" style="margin-top: 10px;">取消</button>
+      </div>
+    </div>
+
+    <!-- 胜负结算横幅 -->
+    <div id="result-modal" class="modal-backdrop" hidden>
+      <div class="modal-card result-card">
+        <h2 id="result-title">战斗胜利</h2>
+        <p id="result-desc"></p>
+        <div class="result-actions">
+          <button id="btn-result-reset" class="btn btn-gold">↺ 回到布阵微调</button>
+          <button id="btn-result-close" class="btn btn-ghost">查看终局舞台</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ui/app.js"></script>
+</body>
+</html>

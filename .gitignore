@@ -1,0 +1,5 @@
+node_modules/
+deploy-pages/
+.DS_Store
+Thumbs.db
+*.log
